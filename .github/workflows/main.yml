@@ -1,10 +1,9 @@
-name: Deploy Venice Bridge
+name: Deploy
 
 on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -18,10 +17,6 @@ concurrency:
 
 jobs:
   deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
     runs-on: ubuntu-latest
 
     steps:
@@ -37,5 +32,5 @@ jobs:
           path: .
 
       - name: Deploy website
-        id: deployment
         uses: actions/deploy-pages@v4
+        
