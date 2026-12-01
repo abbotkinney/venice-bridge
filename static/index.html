@@ -1,0 +1,350 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Venice Bridge</title>
+    <meta name="description" content="Venice Bridge — Connect locally. Share freely.">
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            font-family: Arial, Helvetica, sans-serif;
+            color: white;
+            background: #080b16;
+            overflow-x: hidden;
+        }
+
+        .background {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            background:
+                radial-gradient(circle at 15% 20%, #164eaa 0%, transparent 40%),
+                radial-gradient(circle at 85% 80%, #7a1fa2 0%, transparent 40%),
+                linear-gradient(135deg, #080b16, #10172c, #080b16);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            margin: auto;
+            padding: 35px 22px;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 30px;
+            border-bottom: 1px solid rgba(255,255,255,0.12);
+        }
+
+        .logo {
+            font-size: 22px;
+            font-weight: bold;
+            letter-spacing: 3px;
+        }
+
+        .status {
+            color: #75ffc1;
+            font-size: 12px;
+            letter-spacing: 1px;
+        }
+
+        .hero {
+            text-align: center;
+            padding: 85px 10px 55px;
+        }
+
+        .hero h1 {
+            font-size: clamp(45px, 10vw, 85px);
+            letter-spacing: -3px;
+            line-height: 1;
+            background: linear-gradient(90deg, #58d9ff, #b58aff, #ff77cb);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .hero h2 {
+            margin-top: 20px;
+            font-weight: 400;
+            font-size: 22px;
+        }
+
+        .hero p {
+            max-width: 580px;
+            margin: 20px auto;
+            color: #bbc4d8;
+            line-height: 1.7;
+            font-size: 16px;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-top: 30px;
+        }
+
+        .button {
+            padding: 15px 25px;
+            border-radius: 12px;
+            font-size: 15px;
+            text-decoration: none;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        .primary {
+            color: #080b16;
+            background: linear-gradient(90deg, #58d9ff, #b58aff);
+        }
+
+        .secondary {
+            color: white;
+            border: 1px solid rgba(255,255,255,0.3);
+            background: rgba(255,255,255,0.05);
+        }
+
+        .button:hover {
+            transform: translateY(-2px);
+            opacity: 0.9;
+        }
+
+        .panel {
+            background: rgba(255,255,255,0.045);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 18px;
+            padding: 25px;
+            margin: 20px 0;
+            backdrop-filter: blur(10px);
+        }
+
+        .panel h3 {
+            font-size: 20px;
+            margin-bottom: 12px;
+        }
+
+        .panel p {
+            color: #bbc4d8;
+            line-height: 1.7;
+        }
+
+        .features {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 15px;
+            margin-top: 30px;
+        }
+
+        .feature {
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.08);
+            padding: 22px;
+            border-radius: 16px;
+        }
+
+        .feature .icon {
+            font-size: 30px;
+            margin-bottom: 12px;
+        }
+
+        .feature h3 {
+            margin-bottom: 10px;
+        }
+
+        .feature p {
+            color: #aeb9d0;
+            line-height: 1.6;
+            font-size: 14px;
+        }
+
+        .network {
+            margin-top: 35px;
+            text-align: center;
+            padding: 30px;
+            border-radius: 20px;
+            border: 1px solid rgba(110,150,255,0.2);
+            background: linear-gradient(
+                135deg,
+                rgba(35,100,220,0.12),
+                rgba(150,70,220,0.12)
+            );
+        }
+
+        .network h2 {
+            margin-bottom: 12px;
+        }
+
+        .network p {
+            color: #bbc4d8;
+            line-height: 1.7;
+        }
+
+        footer {
+            text-align: center;
+            padding: 45px 10px 20px;
+            color: #68758f;
+            font-size: 13px;
+        }
+
+        footer a {
+            color: #91b9ff;
+            text-decoration: none;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="background"></div>
+
+<div class="container">
+
+    <header>
+        <div class="logo">VENICE BRIDGE</div>
+        <div class="status">● COMMUNITY NETWORK</div>
+    </header>
+
+    <section class="hero">
+
+        <h1>VENICE BRIDGE</h1>
+
+        <h2>Connect locally. Share freely.</h2>
+
+        <p>
+            A community-powered digital bridge for Venice Beach.
+            Connect people, music, devices, and ideas without
+            depending on the traditional internet.
+        </p>
+
+        <div class="buttons">
+
+            <a href="#connect" class="button primary">
+                Explore Venice Bridge
+            </a>
+
+            <a href="#about" class="button secondary">
+                Learn More
+            </a>
+
+        </div>
+
+    </section>
+
+    <section id="about" class="panel">
+
+        <h3>What is Venice Bridge?</h3>
+
+        <p>
+            Venice Bridge is an experiment in local connectivity.
+            It creates a foundation for nearby devices and people
+            to communicate, share music, discover one another,
+            and access community services through local networks.
+        </p>
+
+    </section>
+
+    <section class="features">
+
+        <div class="feature">
+            <div class="icon">🎵</div>
+            <h3>Local Music</h3>
+            <p>
+                Share and discover music with people connected
+                to the local Venice network.
+            </p>
+        </div>
+
+        <div class="feature">
+            <div class="icon">📡</div>
+            <h3>Local Connection</h3>
+            <p>
+                Connect nearby devices using local Wi-Fi
+                infrastructure without requiring internet access.
+            </p>
+        </div>
+
+        <div class="feature">
+            <div class="icon">🌉</div>
+            <h3>Community Bridge</h3>
+            <p>
+                Build a decentralized community connection
+                point for Venice Beach.
+            </p>
+        </div>
+
+        <div class="feature">
+            <div class="icon">📱</div>
+            <h3>Venice Tag</h3>
+            <p>
+                Explore QR codes, NFC tags, digital identities,
+                and ways to connect with the community.
+            </p>
+        </div>
+
+        <div class="feature">
+            <div class="icon">📞</div>
+            <h3>Venice Voice</h3>
+            <p>
+                A future community communication layer for
+                audio calls and local conversations.
+            </p>
+        </div>
+
+        <div class="feature">
+            <div class="icon">🛹</div>
+            <h3>Made in Venice</h3>
+            <p>
+                Built around the creativity, freedom,
+                experimentation, and culture of Venice Beach.
+            </p>
+        </div>
+
+    </section>
+
+    <section id="connect" class="network">
+
+        <h2>The Bridge Is Being Built</h2>
+
+        <p>
+            This is the beginning of a community network.
+            More features, connections, and tools are coming.
+        </p>
+
+        <br>
+
+        <p>
+            <strong>Venice Beach, California</strong>
+        </p>
+
+    </section>
+
+    <footer>
+
+        <p>VENICE BRIDGE · COMMUNITY CONNECTIVITY EXPERIMENT</p>
+
+        <p style="margin-top:12px;">
+            <a href="https://github.com/">Powered by open technology</a>
+        </p>
+
+        <p style="margin-top:15px;">
+            FTW · For The Win
+        </p>
+
+    </footer>
+
+</div>
+
+</body>
+</html>
