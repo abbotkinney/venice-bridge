@@ -16,7 +16,7 @@ const WEB_BIN_OUT: &str = "/usr/share/icecast2/web/np.bin";
 const MIN_HMAC_KEY_BYTES: usize = 32;
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NowPlayingBeacon {
     pub magic: [u8; 2],
     pub ver_type: u8,
@@ -90,8 +90,16 @@ fn load_shared_secret() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
             "VENICE_BEACON_HMAC_KEY_HEX is required",
         )
     })?;
+    decode_hex_key(&encoded)
+}
+
+fn decode_hex_key(encoded: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if encoded.len() % 2 != 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "HMAC key hex must have even length").into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "HMAC key hex must have even length",
+        )
+        .into());
     }
 
     let mut key = Vec::with_capacity(encoded.len() / 2);
@@ -159,7 +167,8 @@ mod tests {
         bytes[6..8].copy_from_slice(&9u16.to_be_bytes());
         bytes[16..20].copy_from_slice(&1u32.to_be_bytes());
         bytes[20..24].copy_from_slice(&expires_at.to_be_bytes());
-        bytes[24..48].copy_from_slice(b"Venice Test Radio          ");
+        let label = b"Venice Test Radio";
+        bytes[24..24 + label.len()].copy_from_slice(label);
         let mut mac = HmacSha256::new_from_slice(key).unwrap();
         mac.update(&bytes[0..48]);
         let tag = mac.finalize().into_bytes();
@@ -173,6 +182,19 @@ mod tests {
             .unwrap()
             .as_secs() as u32
             + 60
+    }
+
+    #[test]
+    fn decodes_a_32_byte_hex_key() {
+        let encoded = "5a".repeat(32);
+        assert_eq!(decode_hex_key(&encoded).unwrap(), TEST_KEY);
+    }
+
+    #[test]
+    fn rejects_short_odd_and_non_hex_keys() {
+        assert!(decode_hex_key("5a").is_err());
+        assert!(decode_hex_key("5").is_err());
+        assert!(decode_hex_key(&"zz".repeat(32)).is_err());
     }
 
     #[test]
