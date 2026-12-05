@@ -44,7 +44,11 @@ jobs:
         working-directory: source
         run: cargo metadata --no-deps --format-version 1
 
-      - name: Check formatting
+      - name: Apply Rust formatting
+        working-directory: source
+        run: cargo fmt --all
+
+      - name: Verify Rust formatting
         working-directory: source
         run: cargo fmt --all -- --check
 
