@@ -1,20 +1,20 @@
-# Oracle VPS deployment notes
+# Venice Tag Radio — Ultralight Binary Playout & 915 MHz Metadata Stack
 
-1. Confirm the VPS OS, Docker/Compose availability, and existing reverse proxy before deployment.
-2. Copy this service directory to the VPS or build it in CI.
-3. Create `.env` from `.env.example`; generate a unique API token (at least 32 random characters).
-4. Run `docker compose up -d --build`.
-5. Put the service behind the existing HTTPS reverse proxy. Proxy to the Compose service on port 8080.
-6. Do not publish port 8080 to the public internet. `expose` makes it available to other Compose services only.
-7. Verify `GET /health` through the HTTPS hostname.
-8. Verify protected access with a test radio before connecting any real radio.
-9. Back up the deployment configuration and `.env` securely. Never put secrets in Git.
+## Included Files
+- `etc/icecast2/icecast.xml`: Low-latency local Icecast2 configuration (`venice.local:8000`)
+- `etc/liquidsoap/venice_playout.liq`: Single-clock Liquidsoap playout script (Icecast + ALSA FM + Unix socket)
+- `etc/venice-radio/fm_profile.json`: Part 15 FM profile (`91.9 MHz`, 200 kHz mask, RDS config)
+- `services/fm-output/fm_safety_gate.py`: Fail-closed Part 15 authorization and ALSA mute gate
+- `services/radio-gateway/binary_envelope_emitter.py`: 64-byte BLAKE2b + HMAC binary frame emitter
+- `services/radio-gateway/915_rx_decoder.py`: Sweeping 915 MHz receiver serial decoder & deduplicator
+- `services/rust-bus/Cargo.toml`: Ultralight Rust daemon dependencies
+- `services/rust-bus/src/main.rs`: Zero-copy `NowPlayingBeacon` verifier & `/np.bin` atomic writer
+- `firmware/cc1101_beacon_tx/cc1101_beacon_tx.ino`: ESP32-S3 + CC1101 50-channel hopping TX sketch
+- `firmware/cc1101_sweep_rx/cc1101_sweep_rx.ino`: ESP32-S3 + CC1101 non-synchronous sweeping RX sketch
+- `usr/share/icecast2/web/index.html`: Zero-JSON ultralight HTML5 audio + `DataView` binary player
 
-Example token generation on Linux:
-`openssl rand -hex 32`
-
-Rollback:
-- Stop the service: `docker compose down`
-- Restore the previous image/configuration from your deployment backup.
-- Do not delete existing Bridge or FTW Ring services.
-- This first version has in-memory inventory; a container restart clears registered radio records.
+## Quick Start
+1. Extract this archive into your project root.
+2. Build the Rust bus daemon: `cd services/rust-bus && cargo build --release`
+3. Install system dependencies: `sudo apt install -y icecast2 liquidsoap socat python3-serial alsa-utils`
+4. To arm the 91.9 MHz Part 15 output after bench verification: `sudo touch /etc/venice-radio/OPERATOR_AUTHORIZED`
