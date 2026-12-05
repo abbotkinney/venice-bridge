@@ -23,6 +23,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # Fetch the branch ref explicitly. This avoids the SHA-only fetch
+          # failure seen on the first run for this private repository.
+          ref: refs/heads/rebuild/venice-workspace-1.0
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
