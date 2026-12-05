@@ -1,0 +1,10 @@
+[package]
+name = "lora_link"
+version = "0.1.0"
+edition = "2021"
+description = "Platform-independent Meshtastic and LoRa link codecs/state machines"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
