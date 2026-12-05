@@ -143,3 +143,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_KEY: [u8; 32] = [0x5A; 32];
+
+    fn beacon_bytes(key: &[u8], expires_at: u32) -> [u8; 64] {
+        let mut bytes = [0u8; 64];
+        bytes[0..2].copy_from_slice(b"VT");
+        bytes[2] = 0x11;
+        bytes[4..6].copy_from_slice(&7u16.to_be_bytes());
+        bytes[6..8].copy_from_slice(&9u16.to_be_bytes());
+        bytes[16..20].copy_from_slice(&1u32.to_be_bytes());
+        bytes[20..24].copy_from_slice(&expires_at.to_be_bytes());
+        bytes[24..48].copy_from_slice(b"Venice Test Radio          ");
+        let mut mac = HmacSha256::new_from_slice(key).unwrap();
+        mac.update(&bytes[0..48]);
+        let tag = mac.finalize().into_bytes();
+        bytes[48..64].copy_from_slice(&tag[..16]);
+        bytes
+    }
+
+    fn future_expiry() -> u32 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as u32
+            + 60
+    }
+
+    #[test]
+    fn accepts_valid_beacon_and_decodes_fields() {
+        let bytes = beacon_bytes(&TEST_KEY, future_expiry());
+        let beacon = NowPlayingBeacon::from_bytes_verified(&bytes, &TEST_KEY).unwrap();
+        assert_eq!(beacon.magic, *b"VT");
+        assert_eq!(beacon.station_id, 7u16.to_be_bytes());
+        assert_eq!(beacon.catalog_rev, 9u16.to_be_bytes());
+        assert_eq!(beacon.label_str(), "Venice Test Radio");
+    }
+
+    #[test]
+    fn rejects_short_hmac_key() {
+        let bytes = beacon_bytes(&TEST_KEY, future_expiry());
+        assert_eq!(
+            NowPlayingBeacon::from_bytes_verified(&bytes, &[1; 16]),
+            Err("HMAC key must be at least 32 bytes")
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_authentication_tag() {
+        let mut bytes = beacon_bytes(&TEST_KEY, future_expiry());
+        bytes[48] ^= 0x80;
+        assert_eq!(
+            NowPlayingBeacon::from_bytes_verified(&bytes, &TEST_KEY),
+            Err("auth tag mismatch")
+        );
+    }
+
+    #[test]
+    fn rejects_expired_beacon() {
+        let bytes = beacon_bytes(&TEST_KEY, 1);
+        assert_eq!(
+            NowPlayingBeacon::from_bytes_verified(&bytes, &TEST_KEY),
+            Err("envelope expired")
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_magic_and_version() {
+        let mut bytes = beacon_bytes(&TEST_KEY, future_expiry());
+        bytes[0] = b'X';
+        assert_eq!(
+            NowPlayingBeacon::from_bytes_verified(&bytes, &TEST_KEY),
+            Err("invalid magic or version")
+        );
+
+        let mut bytes = beacon_bytes(&TEST_KEY, future_expiry());
+        bytes[2] = 0x12;
+        assert_eq!(
+            NowPlayingBeacon::from_bytes_verified(&bytes, &TEST_KEY),
+            Err("invalid magic or version")
+        );
+    }
+}
