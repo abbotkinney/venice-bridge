@@ -43,7 +43,7 @@ The security changes and revised workflow require a fresh Actions run. No new po
 1. Retrieve the fresh workflow run and inspect every job step.
 2. Review and commit the regenerated lockfile.
 3. Review the formatted Rust source output and commit formatting changes.
-4. Add unit tests for beacon decoding, malformed lengths, expired packets, invalid tags, and short/missing keys.
+4. Add tests for missing/invalid environment key parsing and malformed datagram lengths; beacon authentication, wrong magic/version, expiry, and short-key checks are now covered in `main.rs`.
 5. Reconcile the different root ledger implementations (`lib.rs` and `lib (1).rs`) before selecting a canonical ledger crate.
 6. Map root-level modules and imports before defining additional crate boundaries.
 7. Integrate Spectrum Manager only after its implementation path and dependencies are verified.
