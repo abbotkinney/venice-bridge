@@ -21,12 +21,16 @@ jobs:
     name: Check and test workspace
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          # Fetch the branch ref explicitly. This avoids the SHA-only fetch
-          # failure seen on the first run for this private repository.
-          ref: refs/heads/rebuild/venice-workspace-1.0
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p source
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/refs/heads/rebuild/venice-workspace-1.0" \
+            | tar -xz --strip-components=1 -C source
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -37,13 +41,17 @@ jobs:
         run: rustc --version && cargo --version
 
       - name: Validate workspace metadata
+        working-directory: source
         run: cargo metadata --no-deps --format-version 1
 
       - name: Check formatting
+        working-directory: source
         run: cargo fmt --all -- --check
 
       - name: Compile all workspace targets
+        working-directory: source
         run: cargo check --workspace --all-targets
 
       - name: Run all workspace tests
+        working-directory: source
         run: cargo test --workspace --all-targets
