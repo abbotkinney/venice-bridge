@@ -1,0 +1,48 @@
+Starting a Gradle Daemon, 1 busy Daemon could not be reused, use --status for details
+> Task :android:preBuild UP-TO-DATE
+> Task :android:preDebugBuild UP-TO-DATE
+> Task :android:mergeDebugJniLibFolders UP-TO-DATE
+> Task :android:mergeDebugNativeLibs NO-SOURCE
+> Task :android:stripDebugDebugSymbols NO-SOURCE
+> Task :android:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+> Task :core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:compileKotlin UP-TO-DATE
+> Task :core:compileJava NO-SOURCE
+> Task :core:processResources NO-SOURCE
+> Task :core:classes UP-TO-DATE
+> Task :core:jar UP-TO-DATE
+> Task :android:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :android:generateDebugResValues UP-TO-DATE
+> Task :android:generateDebugResources UP-TO-DATE
+> Task :android:packageDebugResources UP-TO-DATE
+> Task :android:parseDebugLocalResources UP-TO-DATE
+> Task :android:generateDebugRFile UP-TO-DATE
+> Task :android:extractDeepLinksForAarDebug UP-TO-DATE
+> Task :android:javaPreCompileDebug UP-TO-DATE
+> Task :android:mergeDebugShaders UP-TO-DATE
+> Task :android:compileDebugShaders NO-SOURCE
+> Task :android:generateDebugAssets UP-TO-DATE
+> Task :android:packageDebugAssets UP-TO-DATE
+> Task :android:prepareDebugArtProfile UP-TO-DATE
+> Task :android:prepareLintJarForPublish UP-TO-DATE
+> Task :android:processDebugManifest UP-TO-DATE
+> Task :android:writeDebugAarMetadata UP-TO-DATE
+> Task :android:preDebugAndroidTestBuild UP-TO-DATE
+> Task :android:generateDebugAndroidTestResValues
+> Task :android:writeDebugLintModelMetadata
+> Task :android:extractProguardFiles
+> Task :android:preDebugUnitTestBuild UP-TO-DATE
+> Task :android:compileDebugKotlin
+> Task :android:extractDebugAnnotations
+> Task :android:compileDebugJavaWithJavac NO-SOURCE
+> Task :android:mergeDebugGeneratedProguardFiles UP-TO-DATE
+> Task :android:mergeDebugConsumerProguardFiles UP-TO-DATE
+> Task :android:processDebugJavaRes UP-TO-DATE
+> Task :android:mergeDebugJavaResource UP-TO-DATE
+> Task :android:syncDebugLibJars
+> Task :android:bundleDebugLocalLintAar
+> Task :android:bundleLibRuntimeToJarDebug
+> Task :android:generateDebugLintReportModel
+> Task :android:createFullJarDebug
+> Task :android:generateDebugAndroidTestLintModel
+> Task :android:generateDebugUnitTestLintModel

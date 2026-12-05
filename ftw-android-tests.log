@@ -1,0 +1,60 @@
+> Task :core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:compileKotlin UP-TO-DATE
+> Task :core:compileJava NO-SOURCE
+> Task :core:processResources NO-SOURCE
+> Task :core:classes UP-TO-DATE
+> Task :core:jar UP-TO-DATE
+> Task :android:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :android:preBuild UP-TO-DATE
+> Task :android:preDebugBuild UP-TO-DATE
+> Task :android:generateDebugResValues UP-TO-DATE
+> Task :android:generateDebugResources UP-TO-DATE
+> Task :android:packageDebugResources UP-TO-DATE
+> Task :android:parseDebugLocalResources UP-TO-DATE
+> Task :android:generateDebugRFile UP-TO-DATE
+> Task :android:javaPreCompileDebug UP-TO-DATE
+> Task :android:preDebugUnitTestBuild UP-TO-DATE
+> Task :android:writeDebugAarMetadata UP-TO-DATE
+> Task :android:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :android:compileDebugLibraryResources UP-TO-DATE
+> Task :android:generateDebugUnitTestResValues UP-TO-DATE
+> Task :android:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :android:generateDebugUnitTestResources UP-TO-DATE
+> Task :android:mergeDebugUnitTestResources UP-TO-DATE
+> Task :android:extractDeepLinksDebug UP-TO-DATE
+> Task :android:processDebugManifest UP-TO-DATE
+> Task :android:processDebugUnitTestManifest UP-TO-DATE
+> Task :android:processDebugUnitTestResources UP-TO-DATE
+> Task :android:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :android:mergeDebugShaders UP-TO-DATE
+> Task :android:compileDebugShaders NO-SOURCE
+> Task :android:generateDebugAssets UP-TO-DATE
+> Task :android:mergeDebugAssets UP-TO-DATE
+> Task :android:generateDebugUnitTestAssets UP-TO-DATE
+> Task :android:packageDebugAssets UP-TO-DATE
+> Task :android:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :android:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :android:generateDebugUnitTestConfig UP-TO-DATE
+> Task :android:mergeDebugJniLibFolders UP-TO-DATE
+> Task :android:mergeDebugNativeLibs NO-SOURCE
+> Task :android:stripDebugDebugSymbols NO-SOURCE
+> Task :android:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+> Task :android:extractDeepLinksForAarDebug UP-TO-DATE
+> Task :android:prepareDebugArtProfile UP-TO-DATE
+> Task :android:prepareLintJarForPublish UP-TO-DATE
+> Task :android:compileDebugKotlin
+> Task :android:compileDebugJavaWithJavac NO-SOURCE
+> Task :android:processDebugJavaRes
+> Task :android:bundleLibRuntimeToJarDebug
+> Task :android:bundleLibCompileToJarDebug
+> Task :android:extractDebugAnnotations
+> Task :android:mergeDebugGeneratedProguardFiles
+> Task :android:mergeDebugConsumerProguardFiles
+> Task :android:mergeDebugJavaResource
+> Task :android:syncDebugLibJars
+> Task :android:bundleDebugAar
+> Task :android:assembleDebug
+> Task :android:compileDebugUnitTestKotlin
+> Task :android:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :android:processDebugUnitTestJavaRes
+> Task :android:testDebugUnitTest
