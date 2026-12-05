@@ -1,0 +1,45 @@
+name: Rust workspace
+
+on:
+  push:
+    branches:
+      - rebuild/venice-workspace-1.0
+  pull_request:
+    branches:
+      - rebuild/venice-workspace-1.0
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-workspace-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check and test workspace
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Show toolchain
+        run: rustc --version && cargo --version
+
+      - name: Validate workspace metadata
+        run: cargo metadata --no-deps --format-version 1
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Compile all workspace targets
+        run: cargo check --workspace --all-targets
+
+      - name: Run all workspace tests
+        run: cargo test --workspace --all-targets
