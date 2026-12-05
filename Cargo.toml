@@ -1,15 +1,21 @@
 [package]
-name = "lora_link"
+name = "venice-spectrum-manager"
 version = "0.1.0"
 edition = "2021"
-description = "Talks to a Meshtastic node on behalf of the mesh core: compact SOS beacon, minimal protobuf codec, BLE session state machine, LoRa airtime gate."
-license = "GPL-3.0-or-later"
+rust-version = "1.82"
+license = "MIT"
 
 [dependencies]
+axum = { version = "0.7", features = ["json", "macros"] }
+chrono = { version = "0.4", features = ["serde", "clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tower-http = { version = "0.5", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

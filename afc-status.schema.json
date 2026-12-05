@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reported AFC Status (not an authorization decision)",
+  "type": "object",
+  "required": [
+    "radio_id",
+    "provider",
+    "status",
+    "observed_at"
+  ],
+  "properties": {
+    "radio_id": {
+      "type": "string"
+    },
+    "provider": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "not_configured",
+        "pending",
+        "authorized",
+        "expired",
+        "revoked",
+        "error"
+      ]
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_successful_contact": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "authorized_channels": {
+      "type": "array",
+      "items": {
+        "$ref": "radio-capabilities.schema.json#/$defs/channel"
+      }
+    },
+    "source_reference": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "const": "Reported by a certified radio or approved provider; Venice Bridge does not grant AFC authorization."
+    }
+  }
+}

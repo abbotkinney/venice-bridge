@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reported GVP Device Status (not an FCC designation)",
+  "type": "object",
+  "required": [
+    "radio_id",
+    "device_capable",
+    "operator_system_status",
+    "observed_at"
+  ],
+  "properties": {
+    "radio_id": {
+      "type": "string"
+    },
+    "device_capable": {
+      "type": "boolean"
+    },
+    "operator_system_status": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "not_applicable",
+        "not_configured",
+        "active_reported",
+        "inactive",
+        "error"
+      ]
+    },
+    "geofence_status": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "inside_reported_zone",
+        "outside_reported_zone",
+        "position_unavailable",
+        "error"
+      ]
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source_reference": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "const": "Capability and telemetry only; does not establish FCC approval or authority to operate."
+    }
+  }
+}

@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Venice Bridge Radio Registration",
+  "type": "object",
+  "required": [
+    "node_id",
+    "display_name",
+    "model",
+    "bands_mhz",
+    "supported_channel_widths_mhz",
+    "radio_role",
+    "capabilities",
+    "authorization"
+  ],
+  "properties": {
+    "node_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "manufacturer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "firmware_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "serial_number": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fcc_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "bands_mhz": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "supported_channel_widths_mhz": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "enum": [
+          5,
+          10,
+          20,
+          40,
+          80,
+          160,
+          320
+        ]
+      }
+    },
+    "radio_role": {
+      "type": "string",
+      "enum": [
+        "fixed",
+        "mobile",
+        "client",
+        "access_point",
+        "mesh_node",
+        "unknown"
+      ]
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "supports_afc",
+        "supports_gvp"
+      ],
+      "properties": {
+        "wifi_standard": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "supports_afc": {
+          "type": "boolean"
+        },
+        "supports_gvp": {
+          "type": "boolean"
+        },
+        "supports_ap_mode": {
+          "type": "boolean"
+        },
+        "supports_client_mode": {
+          "type": "boolean"
+        },
+        "supports_mesh": {
+          "type": "boolean"
+        },
+        "supports_monitor_mode": {
+          "type": "boolean"
+        }
+      }
+    },
+    "authorization": {
+      "type": "object",
+      "required": [
+        "class",
+        "status"
+      ],
+      "properties": {
+        "class": {
+          "type": "string",
+          "enum": [
+            "low_power_indoor",
+            "very_low_power",
+            "standard_power",
+            "geofenced_variable_power",
+            "not_applicable",
+            "unknown"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "not_configured",
+            "pending",
+            "authorized",
+            "expired",
+            "revoked",
+            "error",
+            "not_applicable"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_successful_contact": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "authorized_channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/channel"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "channel": {
+      "type": "object",
+      "required": [
+        "center_frequency_mhz",
+        "bandwidth_mhz",
+        "max_eirp_dbm"
+      ],
+      "properties": {
+        "center_frequency_mhz": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bandwidth_mhz": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_eirp_dbm": {
+          "type": "number"
+        },
+        "source_reference": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}
