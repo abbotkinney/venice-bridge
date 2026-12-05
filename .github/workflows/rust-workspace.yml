@@ -44,18 +44,26 @@ jobs:
         working-directory: source
         run: cargo metadata --no-deps --format-version 1
 
-      - name: Apply Rust formatting
-        working-directory: source
-        run: cargo fmt --all
-
       - name: Verify Rust formatting
         working-directory: source
         run: cargo fmt --all -- --check
 
+      - name: Regenerate workspace lockfile
+        working-directory: source
+        run: cargo generate-lockfile
+
       - name: Compile all workspace targets
         working-directory: source
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
 
       - name: Run all workspace tests
         working-directory: source
-        run: cargo test --workspace --all-targets
+        run: cargo test --locked --workspace --all-targets
+
+      - name: Upload resolved Cargo.lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: venice-workspace-cargo-lock
+          path: source/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14
