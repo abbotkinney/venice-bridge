@@ -1,0 +1,431 @@
+//! telemetry.rs — T_TELEMETRY application payload
+//!
+//! This module owns the telemetry payload shape, codec, local read view, and
+//! metric filtering. It does NOT own packet identity, encryption, signatures,
+//! custody, transport admission, or final delivery.
+//!
+//! Flow:
+//!   TelemetryPayload
+//!       -> canonical FTW envelope sealing
+//!       -> registry/policy admission
+//!       -> transport submission
+//!
+//! This file intentionally does not call mesh::send_local directly.
+//!
+//! Integration assumptions are isolated in `emit_with_transport` because the
+//! actual repository checkout and canonical-envelope API were not available
+//! when this draft was prepared. Adapt the small `crate::envelope` and
+//! `crate::transport` names to the repository's real APIs before merging.
+
+use crate::codec;
+use crate::clock;
+use crate::envelope::{self, Audience, EnvelopePolicy, SecurityClass};
+use crate::store::{self, Frame};
+use crate::transport::{self, SubmitError};
+
+// Reserve this value only after reconciling the canonical type registry.
+// The earlier draft used 14, which conflicts with a proposed T_SPECTRUM=14.
+// Do not merge this constant until types.rs is the source of truth.
+pub const T_TELEMETRY: u8 = 10;
+pub const TELEMETRY_SCHEMA_V1: u8 = 1;
+
+const MAX_PAYLOAD_BYTES: usize = 128;
+
+/// Metric IDs are owned by the shared metric registry, not inferred from the
+/// payload. The registry must document the producing/subject subsystem for
+/// each ID. `source_module` was intentionally removed from the wire payload
+/// because the authenticated envelope already carries origin identity.
+///
+/// Example entries: 1=battery_pct, 2=clock_drift_ms, 3=relay_count,
+/// 4=lora_snr_db, 5=satellite_rtt_ms. This remains documentation until the
+/// authoritative metric registry exists in the real crate.
+
+/// Compact, typed telemetry value. Fixed-point and integer forms avoid f64
+/// wire ambiguity and reduce the size of LoRa/satellite projections.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TelemetryValue {
+    Signed(i64),
+    Unsigned(u64),
+    FixedPoint { value: i64, scale: i8 },
+    Boolean(bool),
+    Enum(u16),
+}
+
+/// Provenance describes how the measurement was obtained. It is data quality,
+/// not cryptographic authorization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provenance {
+    LocalSensor,
+    LocalRuntime,
+    ObservedPeer,
+    Imported,
+}
+
+/// Measurement quality is separate from envelope security and authorization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeasurementQuality {
+    Reported,
+    Observed,
+    Verified,
+    Stale,
+}
+
+/// One telemetry reading. The authenticated origin belongs to the outer FTW
+/// envelope. `subject_node` is optional because a gateway may report a
+/// measurement about another node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TelemetryPayload {
+    pub schema: u8,
+    pub subject_node: Option<[u8; 16]>,
+    pub metric_id: u16,
+    pub value: TelemetryValue,
+    pub observed_at: u64,
+    pub logical_sequence: u64,
+    pub quality: MeasurementQuality,
+    pub provenance: Provenance,
+}
+
+impl TelemetryPayload {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(64);
+        codec::put_uint(&mut out, 1, self.schema as u64);
+        if let Some(node) = self.subject_node {
+            codec::put_bytes(&mut out, 2, &node);
+        }
+        codec::put_uint(&mut out, 3, self.metric_id as u64);
+
+        match self.value {
+            TelemetryValue::Signed(v) => {
+                codec::put_uint(&mut out, 4, 0);
+                codec::put_uint(&mut out, 5, zigzag_i64(v));
+            }
+            TelemetryValue::Unsigned(v) => {
+                codec::put_uint(&mut out, 4, 1);
+                codec::put_uint(&mut out, 5, v);
+            }
+            TelemetryValue::FixedPoint { value, scale } => {
+                codec::put_uint(&mut out, 4, 2);
+                codec::put_uint(&mut out, 5, zigzag_i64(value));
+                codec::put_uint(&mut out, 6, zigzag_i64(scale as i64));
+            }
+            TelemetryValue::Boolean(v) => {
+                codec::put_uint(&mut out, 4, 3);
+                codec::put_uint(&mut out, 7, u64::from(v));
+            }
+            TelemetryValue::Enum(v) => {
+                codec::put_uint(&mut out, 4, 4);
+                codec::put_uint(&mut out, 8, v as u64);
+            }
+        }
+
+        codec::put_uint(&mut out, 9, self.observed_at);
+        codec::put_uint(&mut out, 10, self.logical_sequence);
+        codec::put_uint(&mut out, 11, quality_code(self.quality));
+        codec::put_uint(&mut out, 12, provenance_code(self.provenance));
+        out
+    }
+
+    pub fn decode(buf: &[u8]) -> Option<Self> {
+        let mut schema = None;
+        let mut subject_node = None;
+        let mut metric_id = None;
+        let mut value_kind = None;
+        let mut value_raw = 0u64;
+        let mut scale = 0i8;
+        let mut bool_value = false;
+        let mut enum_value = 0u16;
+        let mut observed_at = None;
+        let mut logical_sequence = None;
+        let mut quality = None;
+        let mut provenance = None;
+        let mut i = 0;
+
+        while i < buf.len() {
+            let key = codec::get_varint(buf, &mut i)?;
+            let field = (key >> 3) as u8;
+            match key & 7 {
+                0 => {
+                    let v = codec::get_varint(buf, &mut i)?;
+                    match field {
+                        1 => schema = Some(v as u8),
+                        3 => metric_id = Some(v as u16),
+                        4 => value_kind = Some(v as u8),
+                        5 => value_raw = v,
+                        6 => scale = unzigzag_i64(v) as i8,
+                        7 => bool_value = v != 0,
+                        8 => enum_value = v as u16,
+                        9 => observed_at = Some(v),
+                        10 => logical_sequence = Some(v),
+                        11 => quality = decode_quality(v),
+                        12 => provenance = decode_provenance(v),
+                        _ => {}
+                    }
+                }
+                2 => {
+                    let bytes = codec::get_bytes(buf, &mut i)?;
+                    if field == 2 && bytes.len() == 16 {
+                        let mut node = [0u8; 16];
+                        node.copy_from_slice(bytes);
+                        subject_node = Some(node);
+                    }
+                }
+                // Unknown fields with unsupported wire types are rejected.
+                // Once the shared codec has a field-skipping helper, use it
+                // here to obtain full forward-compatible decoding.
+                _ => return None,
+            }
+        }
+
+        let value = match value_kind? {
+            0 => TelemetryValue::Signed(unzigzag_i64(value_raw)),
+            1 => TelemetryValue::Unsigned(value_raw),
+            2 => TelemetryValue::FixedPoint { value: unzigzag_i64(value_raw), scale },
+            3 => TelemetryValue::Boolean(bool_value),
+            4 => TelemetryValue::Enum(enum_value),
+            _ => return None,
+        };
+
+        Some(Self {
+            schema: schema?,
+            subject_node,
+            metric_id: metric_id?,
+            value,
+            observed_at: observed_at?,
+            logical_sequence: logical_sequence?,
+            quality: quality?,
+            provenance: provenance?,
+        })
+    }
+}
+
+/// Create and submit a telemetry envelope through the canonical FTW path.
+///
+/// `seal` must perform packet-ID creation, authenticated encryption or the
+/// selected public profile, expiry/nonce handling, and origin authentication.
+/// `submit` must perform registry admission and transport selection. Neither
+/// operation should treat transport acceptance as final recipient delivery.
+pub fn emit(
+    origin: [u8; 16],
+    audience: Audience,
+    policy: EnvelopePolicy,
+    metric_id: u16,
+    value: TelemetryValue,
+    subject_node: Option<[u8; 16]>,
+) -> Result<transport::Submission, SubmitError> {
+    let payload = TelemetryPayload {
+        schema: TELEMETRY_SCHEMA_V1,
+        subject_node,
+        metric_id,
+        value,
+        observed_at: clock::utc_now_secs(),
+        logical_sequence: clock::next_logical_sequence(),
+        quality: MeasurementQuality::Observed,
+        provenance: Provenance::LocalRuntime,
+    };
+
+    emit_payload(origin, audience, policy, payload)
+}
+
+/// Explicit per-node context for call sites that emit several readings. This
+/// removes repetitive arguments without introducing hidden global trust or
+/// authorization defaults.
+#[derive(Clone, Copy)]
+pub struct EmissionContext {
+    pub origin: [u8; 16],
+    pub audience: Audience,
+    pub policy: EnvelopePolicy,
+}
+
+impl EmissionContext {
+    pub fn emit(
+        self,
+        metric_id: u16,
+        value: TelemetryValue,
+        subject_node: Option<[u8; 16]>,
+    ) -> Result<transport::Submission, SubmitError> {
+        emit(self.origin, self.audience, self.policy, metric_id, value, subject_node)
+    }
+}
+
+/// Lower-level entry point for sensors or gateways that already have a
+/// measured timestamp, quality, and provenance.
+pub fn emit_payload(
+    origin: [u8; 16],
+    audience: Audience,
+    policy: EnvelopePolicy,
+    payload: TelemetryPayload,
+) -> Result<transport::Submission, SubmitError> {
+    let encoded = payload.encode();
+    if encoded.len() > MAX_PAYLOAD_BYTES {
+        return Err(SubmitError::PayloadTooLarge {
+            actual: encoded.len(),
+            maximum: MAX_PAYLOAD_BYTES,
+        });
+    }
+
+    // Telemetry is normally restricted. A public projection should use a
+    // deliberately selected PublicBeacon policy and a redacted payload rather
+    // than changing this function's default security class.
+    let envelope = envelope::seal(
+        origin,
+        audience,
+        SecurityClass::SignedEncryptedEnvelope,
+        T_TELEMETRY,
+        TELEMETRY_SCHEMA_V1,
+        encoded,
+        policy,
+    )
+    .map_err(SubmitError::Envelope)?;
+
+    // This is the only outward submission point. It applies registry policy,
+    // max encoded frame limits, durable-custody rules, and transport selection.
+    transport::submit(envelope)
+}
+
+/// Read-only store view. The store should already enforce type retention and
+/// should expose payloads only after durable acceptance.
+pub struct Feed;
+
+impl Feed {
+    pub fn all() -> Vec<TelemetryPayload> {
+        store::read_by_type(T_TELEMETRY)
+            .into_iter()
+            .filter_map(|f: Frame| TelemetryPayload::decode(&f.payload))
+            .collect()
+    }
+
+    pub fn by_metric(metric_id: u16) -> Vec<TelemetryPayload> {
+        let mut readings: Vec<_> = Self::all()
+            .into_iter()
+            .filter(|r| r.metric_id == metric_id)
+            .collect();
+        readings.sort_by(|a, b| b.observed_at.cmp(&a.observed_at));
+        readings
+    }
+
+    pub fn by_subject(subject_node: [u8; 16]) -> Vec<TelemetryPayload> {
+        Self::all()
+            .into_iter()
+            .filter(|r| r.subject_node == Some(subject_node))
+            .collect()
+    }
+
+    pub fn latest(metric_id: u16) -> Option<TelemetryPayload> {
+        Self::by_metric(metric_id).into_iter().next()
+    }
+}
+
+pub struct MetricFilter {
+    pub metric_ids: Vec<u16>,
+    pub subjects: Vec<[u8; 16]>,
+}
+
+impl MetricFilter {
+    pub fn matches(&self, reading: &TelemetryPayload) -> bool {
+        let metric_ok = self.metric_ids.is_empty() || self.metric_ids.contains(&reading.metric_id);
+        let subject_ok = self.subjects.is_empty()
+            || reading.subject_node.map(|n| self.subjects.contains(&n)).unwrap_or(false);
+        metric_ok && subject_ok
+    }
+}
+
+fn quality_code(value: MeasurementQuality) -> u64 {
+    match value {
+        MeasurementQuality::Reported => 0,
+        MeasurementQuality::Observed => 1,
+        MeasurementQuality::Verified => 2,
+        MeasurementQuality::Stale => 3,
+    }
+}
+
+// Protobuf-style zigzag encoding keeps small negative values compact:
+// 0 -> 0, -1 -> 1, 1 -> 2, -2 -> 3, ...
+fn zigzag_i64(value: i64) -> u64 {
+    ((value as u64) << 1) ^ ((value >> 63) as u64)
+}
+
+fn unzigzag_i64(value: u64) -> i64 {
+    ((value >> 1) as i64) ^ -((value & 1) as i64)
+}
+
+fn provenance_code(value: Provenance) -> u64 {
+    match value {
+        Provenance::LocalSensor => 0,
+        Provenance::LocalRuntime => 1,
+        Provenance::ObservedPeer => 2,
+        Provenance::Imported => 3,
+    }
+}
+
+fn decode_quality(value: u64) -> Option<MeasurementQuality> {
+    Some(match value {
+        0 => MeasurementQuality::Reported,
+        1 => MeasurementQuality::Observed,
+        2 => MeasurementQuality::Verified,
+        3 => MeasurementQuality::Stale,
+        _ => return None,
+    })
+}
+
+fn decode_provenance(value: u64) -> Option<Provenance> {
+    Some(match value {
+        0 => Provenance::LocalSensor,
+        1 => Provenance::LocalRuntime,
+        2 => Provenance::ObservedPeer,
+        3 => Provenance::Imported,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_payload_roundtrip() {
+        let payload = TelemetryPayload {
+            schema: TELEMETRY_SCHEMA_V1,
+            subject_node: Some([7; 16]),
+            metric_id: 5,
+            value: TelemetryValue::FixedPoint { value: -1234, scale: 2 },
+            observed_at: 1_700_000_000,
+            logical_sequence: 42,
+            quality: MeasurementQuality::Observed,
+            provenance: Provenance::LocalSensor,
+        };
+        assert_eq!(TelemetryPayload::decode(&payload.encode()), Some(payload));
+    }
+
+    #[test]
+    fn negative_values_use_compact_zigzag_encoding() {
+        let payload = TelemetryPayload {
+            schema: TELEMETRY_SCHEMA_V1,
+            subject_node: None,
+            metric_id: 7,
+            value: TelemetryValue::FixedPoint { value: -2, scale: -2 },
+            observed_at: 1,
+            logical_sequence: 1,
+            quality: MeasurementQuality::Observed,
+            provenance: Provenance::LocalSensor,
+        };
+        let encoded = payload.encode();
+        assert!(encoded.len() < 32);
+        assert_eq!(TelemetryPayload::decode(&encoded), Some(payload));
+    }
+
+    #[test]
+    fn empty_filter_is_only_a_local_predicate() {
+        let filter = MetricFilter { metric_ids: vec![], subjects: vec![] };
+        let payload = TelemetryPayload {
+            schema: TELEMETRY_SCHEMA_V1,
+            subject_node: None,
+            metric_id: 1,
+            value: TelemetryValue::Unsigned(0),
+            observed_at: 0,
+            logical_sequence: 0,
+            quality: MeasurementQuality::Reported,
+            provenance: Provenance::Imported,
+        };
+        assert!(filter.matches(&payload));
+    }
+}

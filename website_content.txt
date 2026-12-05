@@ -1,0 +1,2838 @@
+You need to enable JavaScript to run this app.
+SMTC [/]
+
+Not affiliated with Suno, Inc.
+
+Prompt Generator [/suno-prompt-generator]
+AI Tools
+Find your next creative toolExplore the toolkit ↓ [/#toolkit]
+
+Write & prompt
+
+Suno Prompt GeneratorDrag-and-drop metatags for Suno [/suno-prompt-generator]AI Style GeneratorStyle prompts from artists and
+tracks [/ai-style-generator]Lyric-to-VibeFind the sound hidden in your lyrics [/lyric-to-vibe]AI DescriptionTurn reference audio
+into a prompt [/ai-description]Suno Meta Tags Guide1000+ Suno tags with examples [/metatags-guide]
+
+Audio
+
+Audio DenoiseRemove noise and AI artifacts [/audio-denoise]AI MasteringGenre presets, Basic or Pro [/ai-mastering]Audio
+NormalizationLoudness for streaming platforms [/normalization]
+
+Visuals & video
+
+Music Video GeneratorAI music videos from your songVideo Credits [/music-video-generator]Cover Art GeneratorArtwork for Suno and
+CD [/cover-art-generator]Video StudioVisualizer videos with subtitles [/video]VideoClip DirectorStoryboards and prompts for video
+AI [/video-clip-director]AI Artist SingerA reusable artist identity [/ai-artist-singer]
+
+More
+
+Suno BackupDownload your Suno songs as MP3 or WAV [/suno-backup]Plans & CreditsPremium, Studio and Video Credits
+[/pricing]Publishing GuideRelease AI music on streaming [/how-to-publish-ai-music]
+Radio
+Listen liveMusic made with Suno, hosted by DJs Luna and Milo [/radio]ChartThe songs listeners love most [/radio/chart]Send a
+trackLet people hear your music made with Suno [/radio?tab=mine&send=1]
+Guide [/guide]Pricing [/pricing]Community [/community]
+Sign in
+🇬🇧English▼
+🇬🇧English🇪🇸Español🇮🇹Italiano🇨🇳中文🇵🇹Português
+Contact Us
+←Back to Dashboard [/suno-prompt-generator]
+
+
+🎵COMPLETE SUNOAI META TAGS GUIDE
+
+Master the art of AI-powered music creation with comprehensive meta tags, advanced parameters, and professional techniques used by
+top creators worldwide.
+
+1000+Meta Tags
+7Categories
+50+Examples
+15minRead Time
+
+
+📋 TABLE OF CONTENTS
+SCROLL↕️
+
+ * 🎯 Introduction to Meta Tags
+   * How They Work
+   * Drag & Drop System
+ * 🎸 Essential Categories
+   * Song Structure
+   * Mood & Atmosphere
+   * Energy & Intensity
+   * Vocal & Voice
+   * Instruments
+   * Genre
+ * 🚀 Advanced Categories
+   * Production & Effects
+   * Chord Progressions & Harmony
+   * Sound Effects
+   * Musical Keys & Scales
+   * Rhythm & Tempo
+   * Advanced Techniques
+ * 🎛️ SunoAI Advanced Parameters
+   * Exclude Styles
+   * Vocal Gender
+   * Weirdness Control
+   * Style Influence
+   * Combination Strategies
+ * 🤝 How to Combine Tags
+   * Layering Approach
+   * Dynamic Progression
+   * Creative Contrasts
+   * Genre Templates
+ * 💡 Practical Examples
+   * Cosmic Echoes (Psychedelic Rock)
+   * Digital Pulse (EDM)
+   * Cyber Sushi (Futuristic EDM)
+ * 💡 Professional Tips
+   * Best Practices
+   * Success Examples
+   * Success Formula
+
+↑
+🚀
+
+TRY THESE METATAGS LIVE
+
+Build your prompts with our drag & drop builder.
+
+ * 20 free credits on signup
+ * 1000+ metatags ready to use
+ * AI-powered prompt optimizer
+
+Start Free →
+
+
+Already have an account?
+👑 Go Premium — $1.99 first month
+Code: TRY199
+
+TRY THESE METATAGS LIVE
+
+Start Free →
+
+
+🎯 INTRODUCTION TO META TAGS
+
+Meta tags are keywords that guide SunoAI in creating your music. They function as "creative instructions" that define genre, mood,
+instruments, effects, and song structure.
+
+
+
+✕
+Your free trial is ready
+Join 9,000+ creators
+
+
+THE GUIDE GOT YOU HERE.20 CREDITS TAKE IT FURTHER.
+
+Put everything you just learned into practice with the full AI music toolkit.
+
+Everything unlocked
+
+ * Meta-tag prompt builder
+ * AI mastering & denoise
+ * AI lyrics generator
+ * Prompt improver
+ * Audio-to-prompt
+
+Start free with 20 credits →
+
+No card · instant access
+
+
+⚡ HOW THEY WORK
+
+ * Drag & Drop: Tags are automatically formatted with square brackets [Tag]
+
+   
+
+   
+
+ * Form Lyrics: Direct insertion into lyrics with automatic formatting
+
+   
+
+   
+
+ * Style Field: Used without square brackets as style descriptions
+
+
+
+
+🎮 USING THE DRAG & DROP SYSTEM
+
+1. Browse Categories: Explore different tag categories in the right panel
+
+2. Drag Tags: Click and drag any tag to your lyrics or style field
+
+3. Auto-Format: Tags are automatically formatted with proper syntax
+
+4. Combine: Mix multiple tags for complex musical ideas
+
+
+
+
+🎸 ESSENTIAL CATEGORIES
+
+These are the fundamental categories every music creator should master:
+
+
+
+
+📜 SONG STRUCTURE
+
+Define the architectural structure of your track.
+
+Essential Structure Tags:
+
+ * [Verse] - Main narrative section
+
+   
+
+   
+
+ * [Chorus] - Memorable hook section
+
+   
+
+   
+
+ * [Bridge] - Contrasting section
+
+   
+
+   
+
+ * [Intro] - Opening section
+
+   
+
+   
+
+ * [Outro] - Closing section
+
+   
+
+   
+
+ * [Pre-Chorus] - Build-up before chorus
+
+   
+
+   
+
+ * [Post-Chorus] - After chorus section
+
+   
+
+   Advanced Structures:
+
+   
+
+ * [Verse 1], [Verse 2] - Numbered verses
+
+   
+
+   
+
+ * [Chorus x2] - Repeat indicators
+
+   
+
+   
+
+ * [Instrumental Break] - No vocals section
+
+   
+
+   
+
+ * [Solo Section] - Featured instrument spotlight
+
+
+
+
+🌙 MOOD & ATMOSPHERE
+
+Set the emotional tone and feeling of your track.
+
+Emotional Moods:
+
+ * [Melancholic] - Sad, reflective
+
+   
+
+   
+
+ * [Euphoric] - Extremely happy, uplifting
+
+   
+
+   
+
+ * [Nostalgic] - Wistful, remembering
+
+   
+
+   
+
+ * [Dreamy] - Ethereal, floating
+
+   
+
+   
+
+ * [Aggressive] - Intense, forceful
+
+   
+
+   
+
+ * [Peaceful] - Calm, serene
+
+   
+
+   
+
+ * [Mysterious] - Enigmatic, intriguing
+
+   
+
+   Atmospheric Tags:
+
+   
+
+ * [Dark Atmosphere] - Brooding, ominous
+
+   
+
+   
+
+ * [Bright Atmosphere] - Light, cheerful
+
+   
+
+   
+
+ * [Ambient Atmosphere] - Spacious, atmospheric
+
+   
+
+   
+
+ * [Intimate Atmosphere] - Close, personal
+
+
+
+
+⚡ ENERGY & INTENSITY
+
+Control the power and drive of your music.
+
+Energy Levels:
+
+ * [High Energy] - Pumping, driving
+
+   
+
+   
+
+ * [Medium Energy] - Steady, moderate
+
+   
+
+   
+
+ * [Low Energy] - Calm, relaxed
+
+   
+
+   
+
+ * [Building Energy] - Gradually increasing
+
+   
+
+   
+
+ * [Explosive Energy] - Sudden bursts
+
+   
+
+   Intensity Modifiers:
+
+   
+
+ * [Intense] - Maximum power
+
+   
+
+   
+
+ * [Gentle] - Soft approach
+
+   
+
+   
+
+ * [Powerful] - Strong presence
+
+   
+
+   
+
+ * [Subtle] - Understated
+
+   
+
+   
+
+ * [Dynamic] - Varying levels
+
+
+
+
+🎸 INSTRUMENTS
+
+Specify the instruments that drive your track.
+
+String Instruments:
+
+ * [Electric Guitar] - Modern, amplified
+
+   
+
+   
+
+ * [Acoustic Guitar] - Natural, organic
+
+   
+
+   
+
+ * [Bass Guitar] - Low-end foundation
+
+   
+
+   
+
+ * [Violin] - Classical elegance
+
+   
+
+   
+
+ * [Cello] - Deep, rich tones
+
+   
+
+   Percussion:
+
+   
+
+ * [Drums] - Full drum kit
+
+   
+
+   
+
+ * [Electronic Drums] - Digital percussion
+
+   
+
+   
+
+ * [Hand Percussion] - Organic rhythms
+
+   
+
+   
+
+ * [Timpani] - Orchestral drums
+
+   
+
+   Keyboards & Synths:
+
+   
+
+ * [Piano] - Classic acoustic
+
+   
+
+   
+
+ * [Electric Piano] - Vintage electric
+
+   
+
+   
+
+ * [Synthesizer] - Electronic sounds
+
+   
+
+   
+
+ * [Organ] - Church or Hammond
+
+   
+
+   
+
+ * [Strings Section] - Orchestral strings
+
+   
+
+   Wind Instruments:
+
+   
+
+ * [Saxophone] - Jazz sophistication
+
+   
+
+   
+
+ * [Trumpet] - Bright, bold
+
+   
+
+   
+
+ * [Flute] - Light, airy
+
+   
+
+   
+
+ * [Clarinet] - Smooth, woody
+
+
+
+
+🎵 GENRE
+
+Define the musical style and tradition.
+
+Popular Genres:
+
+ * [Pop] - Mainstream appeal
+
+   
+
+   
+
+ * [Rock] - Guitar-driven
+
+   
+
+   
+
+ * [Hip-Hop] - Urban, rhythmic
+
+   
+
+   
+
+ * [Electronic] - Digital soundscapes
+
+   
+
+   
+
+ * [Jazz] - Improvisation, swing
+
+   
+
+   
+
+ * [Classical] - Orchestral tradition
+
+   
+
+   
+
+ * [Folk] - Traditional, acoustic
+
+   
+
+   
+
+ * [R&B] - Rhythm and blues
+
+   
+
+   
+
+ * [Country] - American roots
+
+   
+
+   
+
+ * [Reggae] - Jamaican rhythm
+
+   
+
+   Electronic Subgenres:
+
+   
+
+ * [House] - Four-on-the-floor
+
+   
+
+   
+
+ * [Techno] - Repetitive, mechanical
+
+   
+
+   
+
+ * [Ambient] - Atmospheric, textural
+
+   
+
+   
+
+ * [Dubstep] - Heavy bass drops
+
+   
+
+   
+
+ * [Trance] - Hypnotic, building
+
+   
+
+   Rock Subgenres:
+
+   
+
+ * [Alternative Rock] - Non-mainstream rock
+
+   
+
+   
+
+ * [Hard Rock] - Heavy, distorted
+
+   
+
+   
+
+ * [Indie Rock] - Independent sound
+
+   
+
+   
+
+ * [Progressive Rock] - Complex structures
+
+
+
+
+🎤 VOCAL & VOICE
+
+Shape the vocal character and delivery.
+
+Vocal Styles:
+
+ * [Male Vocals] - Masculine voice
+
+   
+
+   
+
+ * [Female Vocals] - Feminine voice
+
+   
+
+   
+
+ * [Harmonies] - Multiple vocal parts
+
+   
+
+   
+
+ * [Choir] - Group vocals
+
+   
+
+   
+
+ * [Whispered Vocals] - Intimate delivery
+
+   
+
+   
+
+ * [Powerful Vocals] - Strong, belted
+
+   
+
+   
+
+ * [Smooth Vocals] - Silky delivery
+
+   
+
+   Vocal Techniques:
+
+   
+
+ * [Falsetto] - High, breathy
+
+   
+
+   
+
+ * [Vibrato] - Voice tremolo
+
+   
+
+   
+
+ * [Melismatic] - Multi-note syllables
+
+   
+
+   
+
+ * [Staccato Vocals] - Short, detached
+
+   
+
+   
+
+ * [Legato Vocals] - Smooth, connected
+
+   
+
+   Voice Characters:
+
+   
+
+ * [Raspy Voice] - Rough texture
+
+   
+
+   
+
+ * [Clear Voice] - Clean, pure
+
+   
+
+   
+
+ * [Deep Voice] - Low register
+
+   
+
+   
+
+ * [High Voice] - Upper register
+
+   
+
+   
+
+ * [Soulful Voice] - Emotional depth
+
+
+
+
+🚀 ADVANCED CATEGORIES
+
+Professional-level tags for sophisticated music creation:
+
+
+
+
+🎛️ PRODUCTION & EFFECTS
+
+Professional audio processing and effects.
+
+Reverb & Space:
+
+ * [Hall Reverb] - Large space echo
+
+   
+
+   
+
+ * [Room Reverb] - Intimate space
+
+   
+
+   
+
+ * [Plate Reverb] - Vintage metallic
+
+   
+
+   
+
+ * [Spring Reverb] - Surf guitar classic
+
+   
+
+   
+
+ * [No Reverb] - Dry, close sound
+
+   
+
+   Delay & Echo:
+
+   
+
+ * [Echo] - Distinct repetitions
+
+   
+
+   
+
+ * [Delay] - Time-based repetition
+
+   
+
+   
+
+ * [Slapback Delay] - Short, snappy
+
+   
+
+   
+
+ * [Ping Pong Delay] - Stereo bouncing
+
+   
+
+   Distortion & Saturation:
+
+   
+
+ * [Distortion] - Heavy clipping
+
+   
+
+   
+
+ * [Overdrive] - Warm saturation
+
+   
+
+   
+
+ * [Fuzz] - Vintage distortion
+
+   
+
+   
+
+ * [Clean] - No distortion
+
+   
+
+   Modulation:
+
+   
+
+ * [Chorus] - Pitch modulation
+
+   
+
+   
+
+ * [Flanger] - Sweeping effect
+
+   
+
+   
+
+ * [Phaser] - Phase shifting
+
+   
+
+   
+
+ * [Tremolo] - Amplitude modulation
+
+
+
+
+🎹 CHORD PROGRESSIONS & HARMONY
+
+Define harmonic movement and chord relationships.
+
+Classic Progressions:
+
+ * [I-V-vi-IV] - Pop progression (C-G-Am-F)
+
+   
+
+   
+
+ * [vi-IV-I-V] - Alternative pop (Am-F-C-G)
+
+   
+
+   
+
+ * [I-vi-IV-V] - 50s progression
+
+   
+
+   
+
+ * [ii-V-I] - Jazz standard
+
+   
+
+   
+
+ * [I-VII-♭VI-♭VII] - Rock progression
+
+   
+
+   Harmonic Qualities:
+
+   
+
+ * [Major Harmony] - Bright, happy
+
+   
+
+   
+
+ * [Minor Harmony] - Dark, sad
+
+   
+
+   
+
+ * [Modal Harmony] - Ancient scales
+
+   
+
+   
+
+ * [Jazz Harmony] - Extended chords
+
+   
+
+   
+
+ * [Dissonant Harmony] - Tension, clash
+
+   
+
+   Advanced Harmony:
+
+   
+
+ * [Suspended Chords] - Unresolved tension
+
+   
+
+   
+
+ * [Extended Chords] - 7ths, 9ths, 11ths
+
+   
+
+   
+
+ * [Altered Chords] - ♭5, #5, ♭9, #9
+
+   
+
+   
+
+ * [Quartal Harmony] - Built on fourths
+
+
+
+
+🔊 SOUND EFFECTS
+
+Add texture and atmosphere with sound elements.
+
+Natural Sounds:
+
+ * [Rain] - Weather atmosphere
+
+   
+
+   
+
+ * [Thunder] - Dramatic impact
+
+   
+
+   
+
+ * [Wind] - Atmospheric movement
+
+   
+
+   
+
+ * [Ocean Waves] - Peaceful nature
+
+   
+
+   
+
+ * [Fire Crackling] - Warm ambiance
+
+   
+
+   Urban Sounds:
+
+   
+
+ * [Traffic] - City atmosphere
+
+   
+
+   
+
+ * [Footsteps] - Human presence
+
+   
+
+   
+
+ * [Doors] - Transitional sounds
+
+   
+
+   
+
+ * [Machinery] - Industrial texture
+
+   
+
+   Musical Effects:
+
+   
+
+ * [Vinyl Crackle] - Vintage texture
+
+   
+
+   
+
+ * [Tape Hiss] - Analog warmth
+
+   
+
+   
+
+ * [Record Scratch] - Hip-hop classic
+
+   
+
+   
+
+ * [Reverse Reverb] - Ethereal buildup
+
+   
+
+   
+
+ * [Risers] - Building tension
+
+   
+
+   
+
+ * [Impacts] - Dramatic punctuation
+
+
+
+
+🎼 MUSICAL KEYS & SCALES
+
+Specify tonality and scale systems.
+
+Major Keys:
+
+ * [C Major] - No sharps/flats
+
+   
+
+   
+
+ * [G Major] - One sharp
+
+   
+
+   
+
+ * [D Major] - Two sharps
+
+   
+
+   
+
+ * [A Major] - Three sharps
+
+   
+
+   
+
+ * [E Major] - Four sharps
+
+   
+
+   Minor Keys:
+
+   
+
+ * [A Minor] - Natural minor
+
+   
+
+   
+
+ * [E Minor] - One sharp
+
+   
+
+   
+
+ * [B Minor] - Two sharps
+
+   
+
+   
+
+ * [F# Minor] - Three sharps
+
+   
+
+   Modes:
+
+   
+
+ * [Dorian Mode] - Minor with raised 6th
+
+   
+
+   
+
+ * [Mixolydian Mode] - Major with lowered 7th
+
+   
+
+   
+
+ * [Lydian Mode] - Major with raised 4th
+
+   
+
+   
+
+ * [Phrygian Mode] - Minor with lowered 2nd
+
+   
+
+   Exotic Scales:
+
+   
+
+ * [Pentatonic Scale] - Five-note scale
+
+   
+
+   
+
+ * [Blues Scale] - Pentatonic with blue note
+
+   
+
+   
+
+ * [Chromatic Scale] - All 12 notes
+
+   
+
+   
+
+ * [Whole Tone Scale] - Only whole steps
+
+
+
+
+🥁 RHYTHM & TEMPO
+
+Control timing, groove, and rhythmic feel.
+
+Tempo Markings:
+
+ * [Slow Tempo] - 60-80 BPM
+
+   
+
+   
+
+ * [Medium Tempo] - 90-120 BPM
+
+   
+
+   
+
+ * [Fast Tempo] - 130-180 BPM
+
+   
+
+   
+
+ * [Very Fast] - 180+ BPM
+
+   
+
+   Rhythmic Feels:
+
+   
+
+ * [Straight Feel] - Even eighth notes
+
+   
+
+   
+
+ * [Swing Feel] - Uneven eighths
+
+   
+
+   
+
+ * [Shuffle Feel] - Triplet-based
+
+   
+
+   
+
+ * [Latin Feel] - Syncopated patterns
+
+   
+
+   Groove Types:
+
+   
+
+ * [Backbeat] - Emphasis on 2 and 4
+
+   
+
+   
+
+ * [Off-beat] - Syncopated emphasis
+
+   
+
+   
+
+ * [Polyrhythm] - Multiple rhythms
+
+   
+
+   
+
+ * [Cross-rhythm] - Conflicting patterns
+
+   
+
+   Time Signatures:
+
+   
+
+ * [4/4 Time] - Standard four beats
+
+   
+
+   
+
+ * [3/4 Time] - Waltz time
+
+   
+
+   
+
+ * [6/8 Time] - Compound duple
+
+   
+
+   
+
+ * [5/4 Time] - Odd meter
+
+
+
+
+🎯 ADVANCED TECHNIQUES
+
+Professional production techniques and creative approaches.
+
+Arrangement Techniques:
+
+ * [Call and Response] - Musical conversation
+
+   
+
+   
+
+ * [Counterpoint] - Independent melodies
+
+   
+
+   
+
+ * [Layering] - Multiple parts
+
+   
+
+   
+
+ * [Unison] - Same melody, multiple instruments
+
+   
+
+   
+
+ * [Canon] - Overlapping repetitions
+
+   
+
+   Dynamic Control:
+
+   
+
+ * [Crescendo] - Gradually louder
+
+   
+
+   
+
+ * [Diminuendo] - Gradually softer
+
+   
+
+   
+
+ * [Forte] - Loud dynamic
+
+   
+
+   
+
+ * [Piano] - Soft dynamic
+
+   
+
+   
+
+ * [Sforzando] - Sudden accent
+
+   
+
+   Textural Techniques:
+
+   
+
+ * [Minimalist] - Sparse, repetitive
+
+   
+
+   
+
+ * [Maximalist] - Dense, complex
+
+   
+
+   
+
+ * [Monophonic] - Single melody line
+
+   
+
+   
+
+ * [Homophonic] - Melody with accompaniment
+
+   
+
+   
+
+ * [Polyphonic] - Multiple independent melodies
+
+   
+
+   Creative Effects:
+
+   
+
+ * [Glitch] - Digital artifacts
+
+   
+
+   
+
+ * [Granular] - Microscopic sampling
+
+   
+
+   
+
+ * [Morphing] - Gradual transformation
+
+   
+
+   
+
+ * [Sidechaining] - Rhythmic pumping
+
+
+
+
+🎛️ SUNOAI ADVANCED PARAMETERS
+
+🆕 NEW! SunoAI offers advanced parameters for even more precise control of music generation. Here's how to use them with meta
+tags.
+
+
+⚙️ ADVANCED OPTIONS - COMPLETE EXPLANATION:
+
+
+
+
+🚫 EXCLUDE STYLES
+
+What it does: Allows you to exclude specific elements you DON'T want in the track.
+
+Available for: Pro and Premier users
+
+How to Use:
+
+
+
+
+✅ IN STYLE: "Pop, Female Vocal, Piano, Uplifting"
+
+
+❌ IN EXCLUDE: "Male Vocal, Electric Guitar, Dark"
+
+
+
+
+Practical Examples:
+
+🎤 Vocal Control:
+
+ * Want only female voice: Exclude Male Vocal
+
+   
+
+   
+
+ * Want only male voice: Exclude Female Vocal
+
+   
+
+   
+
+ * Want only rap: Exclude Singing, Melodic Vocals
+
+   
+
+   🎸 Instrument Control:
+
+   
+
+ * Acoustic only: Exclude Electronic, Synthesizer, Drum Machine
+
+   
+
+   
+
+ * No piano: Exclude Piano, Keyboard
+
+   
+
+   
+
+ * Electronic only: Exclude Acoustic Guitar, Acoustic Drums
+
+   
+
+   🎵 Genre Control:
+
+   
+
+ * Pure Rock: Exclude Electronic, Hip Hop, Pop
+
+   
+
+   
+
+ * Only Classical: Exclude Modern, Electronic, Pop
+
+
+
+
+🎭 VOCAL GENDER
+
+What it does: Direct control of the main voice gender.
+
+Options: Male | Female
+
+Combination with Meta Tags:
+
+
+
+
+VOCAL GENDER: Female
+
+
+STYLE TAGS: Powerful Vocals, Soulful Vocals, R&B
+
+
+RESULT: Powerful female voice in R&B style
+
+
+
+
+
+
+
+🎪 WEIRDNESS CONTROL
+
+What it does: Controls how "creative" or "strange" the result can be.
+
+Range: 0% (Safe) ➜ 100% (Chaos) | 50% = Normal
+
+How to Use:
+
+🛡️ SAFE (0-30%): Predictable Results
+
+ * When to use: Commercial Pop, covers, classic styles
+
+   
+
+   
+
+ * Effect: SunoAI follows tags faithfully, conventional results
+
+   
+
+   
+
+ * Example: Pop, Piano Ballad, Female Vocal → standard ballad
+
+   
+
+   ⚖️ NORMAL (40-60%): Balanced
+
+   
+
+ * When to use: Most cases
+
+   
+
+   
+
+ * Effect: Good balance between creativity and control
+
+   
+
+   
+
+ * Recommended setting: 50%
+
+   
+
+   🌪️ CHAOS (70-100%): Experimental
+
+   
+
+ * When to use: Avant-garde genres, unusual fusions, maximum creativity
+
+   
+
+   
+
+ * Effect: Creative interpretations of tags, unpredictable results
+
+   
+
+   
+
+ * Example: Jazz + Electronic at 90% = very experimental fusion
+
+Weirdness Suggestions:
+
+
+
+
+Classic Genres (Pop, Rock): 30-50%
+
+
+Experimental Genres (Ambient, IDM): 60-80%
+
+
+Unusual Fusions: 70-90%
+
+
+Covers/Tributes: 10-30%
+
+
+
+
+
+
+
+🎯 STYLE INFLUENCE
+
+What it does: Controls how closely SunoAI should stick to your style tags.
+
+Range: 0% (Loose) ➜ 100% (Strong)
+
+How to Use:
+
+🌊 LOOSE (0-30%): Free Interpretation
+
+ * When to use: You want only "inspiration" from your tags
+
+   
+
+   
+
+ * Effect: SunoAI uses tags as suggestion, much creative freedom
+
+   
+
+   
+
+ * Example: Rock at 20% = could become soft rock, folk rock, etc.
+
+   
+
+   ⚖️ MODERATE (40-60%): Balanced
+
+   
+
+ * When to use: You want to follow tags but with flexibility
+
+   
+
+   
+
+ * Recommended setting: 50%
+
+   
+
+   🔒 STRONG (70-100%): Strict Adherence
+
+   
+
+ * When to use: You have a very specific style in mind
+
+   
+
+   
+
+ * Effect: SunoAI follows tags very faithfully
+
+   
+
+   
+
+ * Example: Progressive Rock, 7/8 time, Synthesizer at 90% = very faithful
+
+Style Influence Suggestions:
+
+
+
+
+Vague Tags (Pop, Rock): 70-90% (for more control)
+
+
+Specific Tags (Progressive Djent Metal): 40-60% (tags already precise)
+
+
+Experimentation: 20-40% (for creative surprises)
+
+
+
+
+
+
+
+🔥 PROFESSIONAL COMBINATION FORMULA
+
+🎯 Advanced Combination Strategies:
+
+#### 🔥 Professional Formula:
+
+
+
+
+1. DEFINE precise meta tags (15-20 tags)
+
+
+2. SET Style Influence high (70-80%) for control
+
+
+3. ADD a touch of Weirdness (40-60%) for creativity
+
+
+4. USE Exclude Styles to eliminate unwanted elements
+
+
+5. TEST and refine based on results
+
+
+
+
+#### 📋 Systematic Testing Template:
+
+TEST 1 - Maximum Control:
+
+
+
+
+Style: Pop, Piano, Female Vocal, Emotional, Ballad
+
+
+Vocal Gender: Female
+
+
+Weirdness: 30%
+
+
+Style Influence: 80%
+
+
+Exclude: Male Vocal, Electric Guitar
+
+
+
+
+TEST 2 - Balanced Creativity:
+
+
+
+
+Style: [same tags]
+
+
+Weirdness: 50%
+
+
+Style Influence: 60%
+
+
+Exclude: [same]
+
+
+
+
+TEST 3 - Experimental:
+
+
+
+
+Style: [same tags]
+
+
+Weirdness: 70%
+
+
+Style Influence: 40%
+
+
+Exclude: [same]
+
+
+
+
+#### 🚀 Master Combination: Meta Tags + Advanced Parameters
+
+Complete Example - "Cyber Ballad":
+
+Meta Tags:
+
+
+
+
+Synthwave, Ballad, Emotional, Synthesizer, Electric Guitar, 
+
+
+Female Vocal, Dreamy, Nostalgic, 80s, Reverb Heavy
+
+
+
+
+Advanced Parameters:
+
+
+
+
+Vocal Gender: Female
+
+
+Weirdness: 45% (controlled creativity)
+
+
+Style Influence: 75% (faithful to synthwave)
+
+
+Exclude Styles: Male Vocal, Aggressive, Fast Tempo
+
+
+
+
+Expected Result: Emotional synthwave ballad with female voice, 80s atmosphere, without aggressive or fast elements.
+
+💎 Success formula: Precise Meta Tags + High Style Influence + Moderate Weirdness + Strategic Exclude Styles = Professional custom
+music! 🎵✨
+
+
+
+
+🤝 HOW TO COMBINE TAGS
+
+Master the art of combining meta tags for professional results.
+
+
+
+
+🎯 LAYERING APPROACH
+
+Combine tags from different categories to create depth:
+
+
+
+
+Base: Rock + Electric Guitar + Male Vocal
+
+
+Atmosphere: + Dark + Aggressive + Intense  
+
+
+Production: + Raw Production + Reverb Heavy
+
+
+Structure: + Intro + Verse + Chorus
+
+
+
+
+Example Layering:
+
+ * Foundation Layer: Genre + Tempo + Key instrument
+
+   
+
+   
+
+ * Emotional Layer: Mood + Atmosphere + Energy
+
+   
+
+   
+
+ * Technical Layer: Production + Effects + Arrangement
+
+   
+
+   
+
+ * Vocal Layer: Voice type + Style + Delivery
+
+
+
+
+🔄 DYNAMIC PROGRESSION
+
+Vary tags during different sections for dynamic storytelling:
+
+
+
+
+[Intro]: Atmospheric, Mysterious, Clean Electric Guitar
+
+
+[Verse]: Introspective, Gentle, Acoustic Guitar  
+
+
+[Chorus]: Energetic, Powerful, Distorted Electric Guitar
+
+
+[Bridge]: Dramatic, Cinematic, String Section
+
+
+[Outro]: Peaceful, Fade Out
+
+
+
+
+Progressive Build Examples:
+
+ * Ballad Build: Gentle → Building → Powerful → Emotional
+
+   
+
+   
+
+ * EDM Build: Ambient → Rising → Drop → Explosive
+
+   
+
+   
+
+ * Rock Build: Clean → Driven → Heavy → Epic
+
+
+
+
+⚡ CREATIVE CONTRASTS
+
+Unite seemingly opposite elements for unique results:
+
+
+
+
+Gentle + Distorted Electric Guitar = Interesting contrast
+
+
+Electronic + Acoustic Drum Kit = Organic/digital fusion
+
+
+Dark + Uplifting = Bittersweet emotion
+
+
+Classical + Modern = Timeless innovation
+
+
+
+
+Successful Contrast Combinations:
+
+ * Soft/Hard: Whispered Vocals + Heavy Guitar
+
+   
+
+   
+
+ * Old/New: Vintage + Modern Production
+
+   
+
+   
+
+ * Organic/Digital: Acoustic + Electronic elements
+
+   
+
+   
+
+ * Simple/Complex: Minimalist + Orchestral layers
+
+
+
+
+🎨 GENRE TEMPLATES
+
+Ready-to-use templates for popular genres:
+
+#### Pop Ballad:
+
+
+
+
+Pop, Emotional, Gentle, Building, Piano, String Section, 
+
+
+Female Vocal, Vulnerable Vocals, Reverb Heavy, 
+
+
+Long Reverb (Hall), I-V-vi-IV, Major 7th, Clean Production
+
+
+
+
+#### EDM Anthem:
+
+
+
+
+EDM, Progressive House, Energetic, Explosive, Anthemic,
+
+
+Synth Lead, Synth Bass, TR-808, Electronic Drums,
+
+
+Vocoder, Vocal Chops, Sidechain Compression, 
+
+
+Wall of Sound, Crowd Noise, Cheering
+
+
+
+
+#### Indie Folk:
+
+
+
+
+Indie Folk, Peaceful, Contemplative, Organic,
+
+
+Acoustic Guitar, Fingerpicking, Harmonica,
+
+
+Male Vocal, Gentle Vocals, Natural Reverb,
+
+
+Field Recording, Dorian Mode, Folk Progressions
+
+
+
+
+#### Dark Electronic:
+
+
+
+
+Dark Electronic, Mysterious, Atmospheric, Synthesizer,
+
+
+Minor Key, Reverb Heavy, Delay, Ambient Pads,
+
+
+No Vocals, Cinematic, Tension, Building
+
+
+
+
+
+
+
+💡 PRACTICAL EXAMPLES
+
+Real-world examples of professional tag combinations in action.
+
+
+
+
+🌟 EXAMPLE 1: "COSMIC ECHOES" (PSYCHEDELIC ROCK)
+
+Style Prompt:
+
+
+
+
+Psychedelic Rock, Progressive Rock, Art Rock, Cinematic, 
+
+
+Mysterious, Atmospheric, Dreamy, Hypnotic, Epic, Dark, 
+
+
+Introspective, Electric Guitar, Lead Guitar, Synthesizer, 
+
+
+Hammond Organ, Male Vocal, Ethereal Vocals, Haunting Vocals, 
+
+
+Reverb Heavy, Delay, Echo, Phaser Effect, ii-V-I, 
+
+
+Modal Interchange, Dorian Harmony, Thunder, Wind, 
+
+
+Raw Production, Wall of Sound
+
+
+
+
+Detailed Structure:
+
+
+
+
+[Intro - Ethereal, Hypnotic]
+
+
+[Clean Electric Guitar arpeggios, Synth Pad]
+
+
+[Whispered Vocals, heavy reverb]
+
+[Verse - Dark, Introspective]
+
+
+[Hammond Organ, Timpani rolls]
+
+[Chorus - Epic, Layered]
+
+
+[Distorted Electric Guitar, Layered Harmonies, Phaser Effect]
+
+[Guitar Solo - Psychedelic, Intense]
+
+
+[Lead Guitar, Tape Delay, Creative Panning, Lydian Harmony]
+
+
+
+
+Why This Works:
+
+ * Genre Foundation: Clear psychedelic rock identity
+
+   
+
+   
+
+ * Atmospheric Layers: Multiple mood descriptors create depth
+
+   
+
+   
+
+ * Instrument Specificity: Exact instruments for authentic sound
+
+   
+
+   
+
+ * Production Details: Specific effects for psychedelic texture
+
+   
+
+   
+
+ * Harmonic Sophistication: Modal harmony for complexity
+
+
+
+
+🌟 EXAMPLE 2: "DIGITAL PULSE" (EDM)
+
+Style Prompt:
+
+
+
+
+EDM, Progressive House, Trance, Electro House, Energetic, 
+
+
+Intense, Driving, Explosive, Synthesizer, Synth Lead, 
+
+
+TR-808, Electronic Drums, Vocoder, Autotuned Vocals, 
+
+
+Sidechain Compression, Low-Pass Filter Sweep, Wall of Sound, 
+
+
+Wide Stereo Image, Crowd Noise, Cheering, I-V-vi-IV
+
+
+
+
+Build-up and Drop Structure:
+
+
+
+
+[Build-up]: High-Pass Filter Sweep, Tension, Rising
+
+
+[Drop]: Explosive, Synth Lead, Heavy Compression, Maximum Impact
+
+
+[Breakdown]: Low-Pass Filter Sweep, Silence
+
+
+[Second Drop]: Full Wall of Sound, Crowd Cheering
+
+
+
+
+Advanced Parameters:
+
+
+
+
+Vocal Gender: Female (for vocal chops)
+
+
+Weirdness: 40% (controlled festival energy)
+
+
+Style Influence: 80% (faithful to EDM)
+
+
+Exclude: Acoustic, Slow Tempo, Sad
+
+
+
+
+Why This Works:
+
+ * Multiple EDM Subgenres: Creates rich electronic palette
+
+   
+
+   
+
+ * Energy Progression: Clear build-up and release structure
+
+   
+
+   
+
+ * Technical Production: Specific EDM production techniques
+
+   
+
+   
+
+ * Festival Elements: Crowd sounds for authentic atmosphere
+
+   
+
+   
+
+ * Harmonic Foundation: Pop progression for accessibility
+
+
+
+
+🌟 EXAMPLE 3: "CYBER SUSHI" (FUTURISTIC EDM)
+
+Concept Fusion:
+
+
+
+
+EDM, Futuristic, Glitchy, Electronic, Robotic Voice, 
+
+
+Vocoder, Vocal Chops, Bitcrushing, Glitch Effects, 
+
+
+Stutter Edits, Synthesizer, Electronic Drums, 
+
+
+Euphoric, Anthemic, Modern Production, Creative Panning
+
+
+
+
+Unique Elements:
+
+ * [Robotic voice filter] for intro
+
+   
+
+   
+
+ * [Stutter-vocals] for effects
+
+   
+
+   
+
+ * [Vocal chop] in drop: "Su-shiiii!", "Roll it!", "Data-fiiiiish!"
+
+   
+
+   Creative Approach:
+
+   
+   
+   
+   [Intro]: Robotic Voice, Glitch, Futuristic
+   
+   
+   [Verse]: Minimal, Glitchy, Building Tension
+   
+   
+   [Pre-Drop]: Stutter Edits, Rising, Anticipation
+   
+   
+   [Drop]: Euphoric, Vocal Chops, Maximum Glitch
+   
+   
+   [Outro]: Futuristic, Dissolving, Digital Decay
+   
+   
+   
+
+   Advanced Parameters:
+
+   
+   
+   
+   Weirdness: 65% (creative but controlled)
+   
+   
+   Style Influence: 60% (allow creative interpretation)
+   
+   
+   Exclude: Acoustic, Traditional, Organic
+   
+   
+   
+
+   Why This Is Creative:
+
+   
+
+ * Concept-Driven: Clear thematic vision
+
+   
+
+   
+
+ * Sound Design Focus: Emphasis on texture and effects
+
+   
+
+   
+
+ * Playful Elements: Fun vocal chops and creative naming
+
+   
+
+   
+
+ * Balanced Weirdness: Creative but still accessible
+
+   
+
+   
+
+ * Modern Production: Cutting-edge electronic techniques
+
+
+
+
+💡 PROFESSIONAL TIPS
+
+Master-level strategies for professional music creation.
+
+
+
+✕
+Your free trial is ready
+Join 9,000+ creators
+
+
+THE GUIDE GOT YOU HERE.20 CREDITS TAKE IT FURTHER.
+
+Put everything you just learned into practice with the full AI music toolkit.
+
+Everything unlocked
+
+ * Meta-tag prompt builder
+ * AI mastering & denoise
+ * AI lyrics generator
+ * Prompt improver
+ * Audio-to-prompt
+
+Start free with 20 credits →
+
+No card · instant access
+
+
+🎯 BEST PRACTICES
+
+Expert strategies for maximum impact:
+
+🎯 Combining Tags Effectively:
+
+ * Layer complementary moods: [Dreamy] + [Nostalgic]
+
+   
+
+   
+
+ * Balance energy levels: Don't mix [High Energy] with [Peaceful]
+
+   
+
+   
+
+ * Create contrast: Use energy differences between [Verse] and [Chorus]
+
+   
+
+   
+
+ * Specify instruments clearly: [Electric Guitar] + [Distortion]
+
+   
+
+   📝 Tag Placement Strategy:
+
+   
+
+ * Lyrics field: Use structural tags like [Verse], [Chorus]
+
+   
+
+   
+
+ * Style field: Use descriptive tags without brackets
+
+   
+
+   
+
+ * Priority first: Most important tags first
+
+   
+
+   
+
+ * Maximum impact: 5-8 tags per section for best results
+
+   
+
+   🔄 Iteration Techniques:
+
+   1. Start with genre and mood
+
+   2. Add key instruments
+
+   3. Define song structure
+
+   4. Refine with effects and production
+
+   5. Test and adjust based on results
+
+   ⚠️ Common Mistakes to Avoid:
+
+   
+
+ * Too many tags: Overloading confuses the AI
+
+   
+
+   
+
+ * Contradictory tags: [Calm] + [Aggressive] conflict
+
+   
+
+   
+
+ * Vague descriptions: Be specific with your intent
+
+   
+
+   
+
+ * Ignoring structure: Always define verse/chorus clearly
+
+   
+
+
+   🎵 SUCCESS FORMULA:
+
+   
+   
+   
+   BASE GENRE + DOMINANT MOOD + LEAD INSTRUMENT + VOCAL STYLE + 
+   
+   
+   ATMOSPHERE + PRODUCTION + STRUCTURE + PERSONAL TOUCH = 
+   
+   
+   PERFECT TRACK! 🚀
+   
+   
+   
+
+
+   💡 PROFESSIONAL TIPS FOR EACH STEP:
+
+   
+
+ * Less is more: Maximum 3-5 tags per section
+
+   
+
+   
+
+ * Be specific: [Electric Guitar Distortion] > [Guitar]
+
+   
+
+   
+
+ * Test variations: Try different combinations
+
+   
+
+   
+
+ * Study successes: Analyze tag patterns from successful songs
+
+   
+
+   
+
+ * Balance energy levels: Don't mix [High Energy] with [Peaceful]
+
+   
+
+   
+
+ * Create contrast: Use [Verse] vs [Chorus] energy differences
+
+   
+
+   
+
+ * Specify instruments clearly: [Electric Guitar] + [Distortion]
+
+   
+
+   📝 Tag Placement Strategy:
+
+   
+
+ * Lyrics field: Use structural tags like [Verse], [Chorus]
+
+   
+
+   
+
+ * Style field: Use descriptive tags without brackets
+
+   
+
+   
+
+ * Beginning priority: Most important tags first
+
+   
+
+   
+
+ * Maximum impact: 5-8 tags per section for best results
+
+   
+
+   🔄 Iteration Techniques:
+
+   1. Start with genre and mood
+
+   2. Add key instruments
+
+   3. Define song structure
+
+   4. Refine with effects and production
+
+   5. Test and adjust based on results
+
+   ⚠️ Common Mistakes to Avoid:
+
+   
+
+ * Too many tags: Overloading confuses the AI
+
+   
+
+   
+
+ * Contradictory tags: [Calm] + [Aggressive] conflict
+
+   
+
+   
+
+ * Vague descriptions: Be specific with your intent
+
+   
+
+   
+
+ * Ignoring structure: Always define verse/chorus clearly
+
+
+
+
+🏆 SUCCESS EXAMPLES
+
+Real-world examples of effective tag combinations:
+
+🎸 Rock Anthem:
+
+
+
+
+[Verse]
+
+
+[Electric Guitar] [Distortion] [Powerful Vocals] [4/4 Time] [Medium Tempo]
+
+[Chorus]  
+
+
+[High Energy] [Anthemic] [Power Chords] [Group Vocals] [Driving Rhythm]
+
+
+
+
+🌙 Ambient Chill:
+
+
+
+
+[Intro]
+
+
+[Ambient] [Synthesizer] [Reverb] [Slow Tempo] [Peaceful]
+
+[Main Section]
+
+
+[Dreamy] [Floating] [Minimal] [Soft Pads] [Ethereal]
+
+
+
+
+🎺 Jazz Standard:
+
+
+
+
+[Verse]
+
+
+[Jazz] [Piano] [Swing Feel] [Smooth Vocals] [Walking Bass]
+
+[Solo Section]
+
+
+[Saxophone] [Improvisation] [ii-V-I] [Bebop] [Syncopated]
+
+
+
+
+🏠 House Track:
+
+
+
+
+[Intro]
+
+
+[House] [4/4 Time] [Building Energy] [Hi-hats] [Bass Drop]
+
+[Drop]
+
+
+[High Energy] [Synthesizer] [Pumping Bass] [Dance] [Euphoric]
+
+
+
+
+
+
+
+🚀 SUCCESS FORMULA
+
+The Ultimate Meta Tags Success Formula:
+
+Step 1: Foundation (Genre + Mood)
+
+ * Choose primary genre: [Pop], [Rock], [Electronic]
+
+   
+
+   
+
+ * Set emotional tone: [Uplifting], [Melancholic], [Energetic]
+
+   
+
+   Step 2: Structure (Essential)
+
+   
+
+ * Define sections clearly: [Verse], [Chorus], [Bridge]
+
+   
+
+   
+
+ * Plan the journey: Verse → Pre-Chorus → Chorus → Bridge
+
+   
+
+   Step 3: Instrumentation (Color)
+
+   
+
+ * Lead instruments: [Electric Guitar], [Piano], [Synthesizer]
+
+   
+
+   
+
+ * Rhythm section: [Drums], [Bass Guitar]
+
+   
+
+   
+
+ * Texture: [Strings], [Pad], [Arpeggios]
+
+   
+
+   Step 4: Production (Polish)
+
+   
+
+ * Effects: [Reverb], [Delay], [Chorus]
+
+   
+
+   
+
+ * Dynamics: [Compressed], [Wide Stereo], [Punchy]
+
+   
+
+   Step 5: Refinement (Magic)
+
+   
+
+ * Vocal style: [Smooth Vocals], [Harmonies]
+
+   
+
+   
+
+ * Special elements: [Guitar Solo], [Breakdown], [Build-up]
+
+   
+
+   🎯 Pro Tips for Each Step:
+
+   
+
+ * Less is more: 3-5 tags per section maximum
+
+   
+
+   
+
+ * Be specific: [Electric Guitar Distortion] > [Guitar]
+
+   
+
+   
+
+ * Test variations: Try different combinations
+
+   
+
+   
+
+ * Study hits: Analyze successful songs' tag patterns
+
+Remember: Great music comes from clear vision + precise execution!
+
+Happy music creation! 🎵✨
+
+
+
+
+FREQUENTLY ASKED QUESTIONS ABOUT SUNO META TAGS
+
+
+WHAT ARE SUNO META TAGS?▾
+
+Meta tags are instructions in square brackets, like [Chorus] or [Guitar Solo], that you place in the Suno lyrics box to guide song
+structure, instruments, vocal delivery and dynamics. They are directions for the AI and are not meant to be sung.
+
+
+HOW DO I WRITE META TAGS IN SUNO?▾
+
+Put the instruction in square brackets on its own line, right before the lyrics it should affect. For example: [Verse], [Whispered
+Vocals] or [Sad Piano Intro]. Short, descriptive tags in English work best.
+
+
+DO SUNO META TAGS ALWAYS WORK?▾
+
+No. Tags are probabilistic hints, not commands: Suno follows them most of the time but can ignore them. If a tag gets ignored,
+regenerate the song or rephrase the tag with simpler wording.
+
+
+WHAT IS THE DIFFERENCE BETWEEN META TAGS AND THE STYLE PROMPT?▾
+
+The style prompt defines the overall genre and sound of the whole song. Meta tags control specific moments inside the song:
+sections, instruments, vocal delivery and transitions.
+
+
+HOW MANY META TAGS SHOULD I USE IN ONE SONG?▾
+
+Use structure tags for every section, such as [Intro], [Verse], [Chorus] and [Outro], plus a few targeted tags for key moments.
+Adding a tag to every line tends to confuse the model.
+
+
+WHICH META TAGS CONTROL SONG STRUCTURE?▾
+
+The most reliable structure tags are [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Instrumental Break], [Guitar Solo],
+[Outro] and [End].
+
+
+DO META TAGS WORK IF MY LYRICS ARE NOT IN ENGLISH?▾
+
+Yes. Keep the bracketed instructions in English and write the lyrics in your language: Suno reads the tags as directions and sings
+only the lyrics.
+
+
+WHERE CAN I FIND A COMPLETE LIST OF SUNO META TAGS?▾
+
+Suno does not publish an official list. This guide documents 1000+ community-tested tags organized in 7 categories, and the free
+creator tool lets you build prompts with them by drag and drop.
+
+TOOLS
+
+Suno Prompt Generator [/suno-prompt-generator]AI Style Generator [/ai-style-generator]Song Description Generator
+[/ai-description]Lyric to Vibe [/lyric-to-vibe]AI Mastering [/ai-mastering]Audio Denoise [/audio-denoise]
+
+GUIDES
+
+Suno Meta Tags Guide [/metatags-guide]User Guide [/guide]Publishing Guide [/how-to-publish-ai-music]
+
+EXPLORE
+
+Cover Art Generator [/cover-art-generator]Music Video Generator [/music-video-generator]Community [/community]SMTC Radio
+[/radio]Pricing [/pricing]
+
+© 2026 SunoMetaTagCreator All rights reserved.
+
+Terms of Service [/terms]Privacy Policy [/privacy]Cookie Settings
+Live
+SMTC Radio
+SMTC Radio, with Luna and Milo
+[/radio]
