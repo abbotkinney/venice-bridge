@@ -1,88 +1,75 @@
-# FTW Ring — Module 7: Opportunistic Connectivity Engine
+# lora_link
 
-This is a standalone Kotlin Android **library subsystem**, not a complete FTW camera app. No existing FTW repository or backend was supplied. It provides Android Wi-Fi discovery and owner authorization controls, approved OS network suggestions, network-bound secure transport, encrypted durable priority queues, optional Wi-Fi Aware peer messaging, and an opt-in opaque relay core. The host app must supply its real endpoints, authenticated credential provisioning, recipient/device keys, camera event producers, and lifecycle integration.
+The part of the app that talks to a Meshtastic LoRa node. Pure Rust, no dependencies, no I/O:
+the phone's Bluetooth layer only carries out what this library tells it to.
 
-The engine does not require purchased home broadband, but it cannot create internet access. It can use Wi-Fi that the owner has permission to use, including networks requiring manual portal sign-in. In the absence of an approved usable route, events remain queued until expiry or an explicit permanent rejection. Wi-Fi Aware is local connectivity only.
+| Module | What it does |
+|---|---|
+| `wire` | Hand-written protobuf codec for ToRadio, FromRadio, MeshPacket and Data, plus serial/TCP framing for the gateway |
+| `beacon` | The 10-byte SOS beacon and 4-byte ACK that cross LoRa |
+| `node_link` | Meshtastic Bluetooth session: MTU, want_config handshake, read/notify loop, send, reboot detection |
+| `meshcore` | MeshCore companion-protocol session: frame builders and parsers, handshake, optional private channel, send, poll-until-empty receive |
+| `gate` | Decides what may go to LoRa and when: priority classes with an airtime budget |
 
-## Build
+## Which radio
 
-Install JDK 17 and Android SDK platform 35. Set `ANDROID_HOME` or create an untracked `local.properties` with your SDK path. The repository includes a Gradle 8.9 wrapper; Kotlin 2.0.21 and Android Gradle Plugin 8.7.3 are pinned.
+`beacon` and `gate` are radio-independent. Pick the session driver for the node the user carries:
 
-```bash
-./gradlew :core:test :android:testDebugUnitTest :android:assembleDebug
-./gradlew :android:lintDebug
-```
+| | Meshtastic (`node_link`) | MeshCore (`meshcore`) |
+|---|---|---|
+| Frame | protobuf inside GATT reads and writes | `[type][data]`, one frame per write or notification, little-endian |
+| Receive | read FromRadio until empty, on FromNum notify | node pushes 0x83 "messages waiting", we poll 0x0A until "no more" |
+| Our traffic | private port (256-511) | channel datagram (command 0x3E), data type 0xFF00-0xFFFE while testing |
+| Max payload | about 200 (we cap there) | 165 (166 and 167 fail permanently) |
+| BLE service | see Meshtastic's client API page | 6E400001-B5A3-F393-E0A9-E50E24DCCA9E (write 6E400002, notify 6E400003) |
 
-The library supports Android 10/API 29 and later. An application consuming it should target SDK 35 or later and request permissions at runtime through its owner-facing Activity. Fine location and enabled Location are needed for scan APIs and reliable Wi-Fi identity gating; Android 13+ Wi-Fi Aware also needs Nearby Wi-Fi Devices. No background-location permission, password guessing, root, hidden Wi-Fi connection APIs, captive-portal bypass, or forced OS network selection is used.
+MeshCore notes: set up our own channel (`channel_secret`) so we are not on the public channel, but a key
+shipped inside the app is not private, only a filter. Use `gate::MESHCORE_OVERHEAD` and its default
+62.5 kHz bandwidth: `Gate::default_eu868(sf, now).with_link(MESHCORE_OVERHEAD, 62_500)`.
 
-Networking unit tests explicitly use legacy Robolectric graphics and exclude its unused native Skia/font bundle. This does not change production dependencies or provide graphics/UI-rendering test coverage.
+## Wiring it into the app
 
-Include `:core` and `:android` as Gradle modules in the FTW project, then use `implementation(project(":android"))`. If using a prebuilt AAR instead, add the core JAR and the declared OkHttp, coroutine, and WorkManager dependencies; the AAR is not a fat artifact.
+1. Platform layer (Kotlin / Swift) connects to the node's Bluetooth service, discovers it, then calls `connected()`.
+2. Loop: `pop_action()`, run it, report the result. Run one action at a time. (Meshtastic shown; for MeshCore the
+   actions are only `RequestMtu` and `Write`, and every notification goes to `frame(bytes)`.)
+   - `RequestMtu(n)` then call `mtu_set()` (even if the node refused)
+   - `WriteToRadio(bytes)` write to the ToRadio characteristic
+   - `ReadFromRadio` read the FromRadio characteristic once, then call `from_radio(bytes)` (empty bytes = drained)
+   - FromNum notification: call `from_num(value)`
+3. `pop_rx()` gives packets received on our private port. Decode their payload with `beacon::decode`.
+4. To send: build a beacon (`Beacon::encode`), ask the `Gate` (`class_for`, then `try_send`), then `NodeLink::send`.
+5. The mesh core should treat the node as one more peer, but only forward what the gate allows. Strip the Bluetooth
+   header first: send the 10-byte beacon, not the 9- or 13-byte frame.
 
-## Host wiring
+For the tower gateway (a small computer next to a node), use `wire::frame_stream` and `wire::Deframer` over serial or TCP port 4403.
 
-Create one `FtwConnectivityEngine` in `Application.onCreate` and call `start()` after constructing it, including when the process starts for WorkManager. Do not open a second packet store in another service/process. The file store holds an exclusive process lock and fails closed on corruption or durability failure.
+## Ham Mode (`ham`)
 
-```kotlin
-val identity = PacketIdentity(
-    senderId = provisionedDeviceId,
-    recipientId = provisionedOwnerRecipientId,
-    encryptionKeyId = currentRecipientKeyId,
-    signingKeyId = currentDeviceSigningKeyId
-)
-val engine = FtwConnectivityEngine(
-    context = applicationContext,
-    endpoints = configuredSecureEndpoints,
-    tokens = authenticatedShortLivedTokenProvider,
-    crypto = PacketCrypto(provisionedPacketKeyProvider),
-    identity = identity,
-    destination = configuredDestinationId,
-    onQueueRejected = { id -> reportQueueBackpressureWithoutPayloads(id) }
-)
-engine.start()
-```
+Plaintext frames `[ver][callsign_len][callsign][kind][payload]`, no key anywhere in the API, an `IdTimer` that says when an ID frame is due (default 10 min, unverified), and `bridge_allowed` which refuses to move frames between ham and the encrypted network. Use it on a Meshtastic node set to ham mode (long name = callsign, empty channel key) on a ham-legal frequency and power. On MeshCore, channel traffic is always keyed, so ham mode there is a gray area: do not use it until you have confirmed locally.
 
-Names beginning `provisioned`, `configured`, and `authenticated` in this example are host-provided dependencies, **not included services or default credentials**. `PacketKeyProvider` must return only provisioned AES-256 recipient keys and authenticated P-256 device keys. The verifier needs sender public keys; a relay must not receive recipient decryption keys. Protect signing/private and recipient keys with Android Keystore or an equivalently protected host key repository, and pin verification identities through an authenticated enrollment path. The core rejects unknown keys rather than using trust-on-first-use. Key rotation, revocation, owner enrollment, backend JWT verification, and secure clock handling must be supplied by the FTW host.
+It cannot prove a licence, check band plans or power, or settle whether LoRa modulation is legal where you are.
 
-Embed `NetworkSettingsView(context, engine.authorization, engine.discovery, engine.suggestions, engine.monitor, requestPermissions)` in the owner's Activity. It shows SSID, supported security types, RSSI, cached/fresh status, and **AUTHORIZED** versus **UNKNOWN**. Adding a profile requires the owner to attest permission. Open networks are not implicitly trusted. Enterprise credentials must first be configured securely in Android Settings. BSSID pinning is optional and cannot defeat spoofing by itself. Network credentials are stored in an AES-GCM Android Keystore-encrypted file under `noBackupFilesDir`; no scan history is persisted.
+## Ordinary ham radios (`kiss`)
 
-Call `setForeground(true)` while the app is legitimately active and `setForeground(false)` on leaving the foreground. WorkManager provides constrained retry opportunities during background operation; Android Doze/OEM restrictions can delay delivery. Do not run an unrestricted background daemon or bypass battery policies. There is no guarantee of emergency delivery without connectivity. Surface queue rejection through a local alert/storage policy rather than pretending an event was sent.
+For a handheld or rig behind a Bluetooth packet modem (TNC), or a handheld with one built in. `kiss::message_frame(from, to, text, id, path)` returns a complete KISS frame to write to the device (split with `kiss::chunks`); feed notifications to `KissDeframer`, then `decode_ui` and `parse_aprs`. Covers KISS framing, AX.25 UI frames and APRS messages and acks (text up to 67 characters). The device's Bluetooth UUIDs are not in the crate: take them from the device's documentation.
 
-## Priority and event delivery
+## Regions (`gate`)
 
-Priority is emergency, doorbell, health, WebRTC signaling, thumbnail, then video. Each scheduler tick sends at most one 64 KiB ciphertext chunk, allowing a newly queued emergency to run before the next video chunk. An already-blocked network call cannot be recalled; the default transport call timeout is 30 seconds.
+`Gate::default_eu868` keeps to the EU 1% duty cycle. `Gate::default_us915(sf, bw_hz, now_ms)` is the US preset: no legal duty cycle, so it uses a 10% airtime policy we chose (`US_POLICY_DUTY`) with the same priority shares (`DEFAULT_SHARES`: chat 50%, SOS 30%, ACK 10%, status 10%; SOS may also borrow what the others leave unused). Use `US_DTS_500` (SF11, 500 kHz): a 10-byte SOS takes about 206 ms and a 24-byte chat about 247 ms. `US_LONG_FAST` (SF11, 250 kHz, the Meshtastic default as I recall it) takes about 412 ms for the SOS and 494 ms for chat, over the 400 ms frequency-hopping dwell limit of 47 CFR 15.247, so below 500 kHz the gate refuses packets over 400 ms. If the node sends on one fixed frequency at 250 kHz, it is not meeting that rule; the fix is a 500 kHz preset, not this code.
 
-Use stable globally unique event/packet IDs and keep the encrypted packet immutable across retries. `enqueueMetadata` gzip-compresses JSON before recipient encryption. `MetadataBatcher` batches up to 32 health samples or 30 seconds of samples and applies backpressure if the encrypted queue rejects a batch. Call `flushIfDue` from the host health producer's timer and flush on producer shutdown; unflushed in-memory samples are not crash-durable. Do not put footage, credentials, locations, or personal identifiers in plaintext routing fields.
+## Run the tests
 
-```kotlin
-val eventId = java.util.UUID.randomUUID().toString()
-val expiry = System.currentTimeMillis() + 24 * 60 * 60_000L
-engine.enqueueMetadata(PacketKind.DOORBELL, eventId, eventJsonUtf8, expiry)
-val thumbnailId = "$eventId:thumbnail"
-engine.enqueue(PacketKind.THUMBNAIL, eventId, thumbnailBytes, expiry, packetId = thumbnailId)
-engine.enqueue(PacketKind.VIDEO, eventId, videoBytes, expiry, thumbnailDependencyId = thumbnailId)
-```
+`cargo test`. On a phone, push to GitHub and read the Actions tab (`.github/workflows/ci.yml`).
 
-The video cannot transmit until the dependent thumbnail has a durable final endpoint ACK. Metered/unknown-cost, weak, unstable, or endpoint-unreachable connections defer video. Reliability requires a known RSSI of at least −70 dBm, 30 seconds of default-route stability, and a reported upstream bandwidth of at least 1 Mbps. Those are conservative heuristics, not throughput guarantees. Wi-Fi is never assumed unmetered.
+## Not verified
 
-Defaults bound the queue to 256 packets/16 MiB, each encrypted envelope to 4 MiB, and packet lifetime to seven days. The default encoder therefore accepts short video objects below approximately 4 MiB including encryption overhead; larger recordings need a host file-segmentation/upload integration before deployment. The module does not transcode, segment, or delete source camera recordings. Capacity rejection is explicit and never evicts existing emergencies to accept new work. Tombstones deduplicate delivered IDs until their retention expiry; backend idempotency is required across longer retention periods and recipient duplicates.
-
-Uploads use recipient-encrypted signed binary envelopes over authenticated HTTPS. Durable ACKs persist contiguous ciphertext offsets and permit resumption after process death or handoff. The protocol requires an actual compatible backend; see [transport protocol](docs/transport.md). Authenticated binary WebSockets are available for encrypted live event exchange. Their volatile queue acceptance is **not delivery** and must not delete the durable event. Keep outbound event/signaling priority in the scheduler; do not bypass it with bulk direct WebSocket writes. Host-controlled WebSocket reconnects require fresh tokens and current route authorization.
-
-## Optional Wi-Fi Aware and relays
-
-`AwareController` checks feature support, permissions, and current availability. It uses opposite publisher/subscriber roles, an explicit authenticated per-peer allowlist, random pairwise secrets, a fresh HMAC challenge/response, secure per-session Wi-Fi Aware data paths, and bounded encrypted event framing. Discovery does not expose event plaintext or stable public device IDs. See [Aware integration](docs/aware.md).
-
-Set `AwareController.Settings(optedIn = ownerPeerSharingEnabled, discoveryAllowed = engine.authorization.discoveryEnabled, role = chosenRole, initiatorPeerId = pairedPeerId)` and update it on owner consent changes. Both controls are required to start. Supply `CredentialSource`, `SecurityPolicy`, and `EncryptedEventReceiver` with actual authenticated peer enrollment and signature/destination checks; there is no permissive default implementation. If a peer disappears, retry encrypted messages from durable host custody, not the volatile socket queue.
-
-`OpaqueRelay` and `RelayWire` provide a future-compatible opt-in store-and-forward protocol. Every peer and destination must be allowlisted and authenticated. Signed hop chains bind destinations, expiration, routing history, and hop limits; relay custody is bounded and replay-deduplicated. Bandwidth reservations and battery floors apply before transfer. Full video relay is deliberately disabled; thumbnails and encrypted event messages are eligible. A custody receipt means only that a relay persisted ciphertext. Keep the origin event until a separate authenticated final destination ACK arrives. Never supply recipient decryption keys to a forwarding relay. See [core and relay guide](docs/core.md).
-
-Production relay quotas must use `FileRelayQuotaStateStore`, not the memory-only prototype option, so process restart cannot reset a bandwidth budget. Wi-Fi Aware frames and WebSocket events are limited to 64 KiB; host relay policy must refuse larger frames or implement reviewed fragmentation before using those transports.
-
-Wi-Fi Aware, enrollment, and final relay receipt routing need integration with real FTW devices. This library is not a deployed cooperative network and does not assume any peer supplies internet access.
-
-## Verification and deployment boundaries
-
-See [test coverage and device acceptance plan](docs/testing.md) for executed tests and the eight requested connectivity scenarios. Automated unit tests simulate networking policy and verify crypto, queue durability, privacy controls, and relay rules; they do not establish real radio, captive-portal, backend, or multi-device behavior.
-
-Before production deployment, run the real-device acceptance plan, deploy the protocol-compatible service, implement key/identity revocation and durable recipient ACKs, and review the custom envelope/relay integration. Keep credentials and payloads out of logs. Disable cleartext traffic in the host manifest and keep queue/config files excluded from backup. Android platform behavior and official API references are documented in [Android constraints](docs/android-platform.md).
+- Meshtastic layouts come from a third-party write-up of mesh.proto, checked only against its one worked example. Check against your firmware's mesh.proto.
+- MeshCore layouts come from its companion-protocol page and have no test vector from a real node. Check against your firmware version.
+- MeshCore's group-data packet type is marked unverified in its own spec.
+- Never run against a real node. Expect surprises in pairing, reconnection and queue handling (the node's QueueStatus is not yet respected).
+- The BLE service and characteristic UUIDs are not in this crate (MeshCore's are in the table above). Take Meshtastic's from its client API page.
+- `MESH_OVERHEAD` (20 bytes) and the airtime shares are estimates.
+- GPL-3.0-or-later is chosen because Meshtastic's protobuf definitions are GPL-3.0. Check this before relying on it.
+- Ham rules (callsign ID interval, encryption ban, spread-spectrum reading, third-party traffic, Italian equivalents) were not verified from primary sources. LR1121 band and power figures are also unverified.
+- US preset: the 10% share is a guess. The 15.247 figures (400 ms dwell, 500 kHz digital-modulation bandwidth, 1 W vs 0.25 W) come from memory and a pasted summary, not the primary text. Whether a real LoRa 500 kHz signal has a 6 dB bandwidth of at least 500 kHz needs the radio's grant or a measurement. Verify the modem settings on a real node.
+- `kiss`: formats come from memory of the KISS, AX.25 and APRS specs and are checked only by this crate's own tests, never against a real TNC or radio. APRS position reports are not built yet (only recognised as "other"). Which handhelds have a built-in Bluetooth modem was not verified.

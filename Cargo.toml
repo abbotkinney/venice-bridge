@@ -1,0 +1,15 @@
+[package]
+name = "lora_link"
+version = "0.1.0"
+edition = "2021"
+description = "Talks to a Meshtastic node on behalf of the mesh core: compact SOS beacon, minimal protobuf codec, BLE session state machine, LoRa airtime gate."
+license = "GPL-3.0-or-later"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
