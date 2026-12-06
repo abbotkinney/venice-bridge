@@ -15,7 +15,7 @@ use std::fmt;
 pub type PeerId = u64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TransportKind { LocalDatagram, WireGuard, LoRa, Tor, Other }
+pub enum TransportKind { LocalDatagram, Memory, WireGuard, LoRa, Tor, Other }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedFrame {
