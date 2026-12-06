@@ -14,8 +14,6 @@ use crate::{
     NodeId, SignedPost,
 };
 use crate::prudence_glue::PrudenceEngineError;
-//
-};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
