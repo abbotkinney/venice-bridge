@@ -58,12 +58,12 @@ jobs:
           if [[ -n "$BASE" ]]; then
             mapfile -t FILES < <(git diff --name-only "$BASE"...HEAD -- '*.rs')
           fi
-          if [[ \${#FILES[@]} -eq 0 ]]; then
+          if [[ ${#FILES[@]} -eq 0 ]]; then
             echo "No Rust source files changed; formatting check is not applicable."
             exit 0
           fi
-          printf 'Checking Rust formatting for %s changed file(s).\n' "\${#FILES[@]}"
-          for file in "\${FILES[@]}"; do
+          printf 'Checking Rust formatting for %s changed file(s).\n' "${#FILES[@]}"
+          for file in "${FILES[@]}"; do
             rustfmt --check --edition 2021 "$file"
           done
 
