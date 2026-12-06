@@ -1,6 +1,5 @@
 
-pub mod types;
-pub mod types;\n//! Proof of Prudence ledger — layers 1, 2, 5 and 8.
+//! Proof of Prudence ledger — layers 1, 2, 5 and 8.
 //!
 //! Implemented here:
 //! 1. Hash-linked append-only records for one author node.
@@ -17,6 +16,8 @@ pub mod types;\n//! Proof of Prudence ledger — layers 1, 2, 5 and 8.
 //!
 //! This draft uses `sha2` for the record hash. The real project must reconcile
 //! this with its existing crypto dependencies and canonical FTW identity types.
+
+pub mod types;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
