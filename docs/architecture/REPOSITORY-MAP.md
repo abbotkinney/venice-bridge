@@ -8,6 +8,10 @@ This document is an organizing contract, not evidence that every listed module i
 
 ## Related architecture assessments
 
+## FTW Ring / Opportunistic Connectivity
+
+- [FTW Opportunistic Connectivity Inventory](FTW-OPPORTUNISTIC-CONNECTIVITY-INVENTORY.md) — read-only inventory of the FTW Ring opportunistic-connectivity source files, design documents, archive, historical build evidence, structural discrepancies, and migration gates. Archive internals and the remembered ~42-file count remain unverified until the ZIP manifest is extracted.
+
 - [AREDN Network Integration](AREDN-INTEGRATION.md) — read-only adapter architecture for authorized AREDN inventory, RF/DTD/supernode topology, provenance, and telemetry. Specification only; no live connector is implied.
 
 - [External Mesh Compatibility Assessment](EXTERNAL-MESH-COMPATIBILITY.md) — design-only assessment of SignalMatrix and Crow, proposed Venice Bridge boundaries, integration risks, and verification plan. No integration or deployment is implied.
