@@ -10,9 +10,11 @@
 
 use crate::clock::VeniceClock;
 use crate::{
+    checkpoint::{compute_ledger_root, QuorumCheckpoint},
     ActionKind, ActionResult, Enrollment, EvidenceReceipt, HlcTimestamp, MembershipRegistry,
-    NodeId, SignedPost,
+    SignedPost,
 };
+use ed25519_dalek::VerifyingKey;
 use crate::prudence_glue::PrudenceEngineError;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -20,7 +22,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 8] = b"VPRSNAP1";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
+const FLOOR_MAGIC: &[u8; 8] = b"VPEPOCH1";
 const MAX_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS: usize = 100_000;
 
@@ -30,6 +33,9 @@ pub enum SnapshotError {
     Format(&'static str),
     Engine(PrudenceEngineError),
     TooLarge,
+    MissingCheckpoint,
+    Checkpoint(crate::checkpoint::CheckpointError),
+    EpochRollback { floor: u32, snapshot: u32 },
 }
 impl std::fmt::Display for SnapshotError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -38,6 +44,9 @@ impl std::fmt::Display for SnapshotError {
             Self::Format(e) => write!(f, "invalid snapshot: {e}"),
             Self::Engine(e) => write!(f, "snapshot restore: {e}"),
             Self::TooLarge => write!(f, "snapshot exceeds configured size limit"),
+            Self::MissingCheckpoint => write!(f, "snapshot has no authenticated quorum checkpoint"),
+            Self::Checkpoint(e) => write!(f, "snapshot checkpoint: {e}"),
+            Self::EpochRollback { floor, snapshot } => write!(f, "snapshot epoch {snapshot} is below durable floor {floor}"),
         }
     }
 }
@@ -59,6 +68,10 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         put_u64(&mut out, hlc.physical_ms);
         put_u32(&mut out, hlc.logical);
 
+        let checkpoint = self.membership().latest_checkpoint.as_ref()
+            .ok_or(SnapshotError::MissingCheckpoint)?;
+        out.extend_from_slice(&checkpoint.encode_wire());
+
         let enrollments: Vec<_> = self.membership().all_enrollments().collect();
         let receipts: Vec<_> = self.evidence().all_receipts().collect();
         let posts: Vec<_> = self.signed_posts().collect();
@@ -69,6 +82,7 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         for enrollment in enrollments {
             out.extend_from_slice(&enrollment.node_id);
             out.extend_from_slice(&enrollment.public_key);
+            // Candidate-set hint only. Trust is reconstructed from checkpoint signature/root.
             out.push(u8::from(self.membership().is_trusted(&enrollment.node_id)));
         }
         put_u32(&mut out, receipts.len() as u32);
@@ -106,10 +120,12 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         clock: C,
         path: impl AsRef<Path>,
         max_remote_ahead_ms: u64,
+        quorum_key: &VerifyingKey,
+        epoch_floor: &mut CheckpointEpochFloor,
     ) -> Result<Self, SnapshotError> {
         let mut file = File::open(path)?;
         let size = file.metadata()?.len() as usize;
-        if size > MAX_SNAPSHOT_BYTES || size < MAGIC.len() + 2 + 8 + 4 + 4 + 4 + 32 {
+        if size > MAX_SNAPSHOT_BYTES || size < MAGIC.len() + 2 + 8 + 4 + 117 + 4 + 4 + 4 + 32 {
             return Err(SnapshotError::TooLarge);
         }
         let mut bytes = Vec::with_capacity(size);
@@ -124,32 +140,33 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         if c.take(8)? != MAGIC { return Err(SnapshotError::Format("bad magic")); }
         if c.u16()? != VERSION { return Err(SnapshotError::Format("unsupported version")); }
         let watermark = HlcTimestamp { physical_ms: c.u64()?, logical: c.u32()? };
+        let checkpoint = QuorumCheckpoint::decode_wire(c.take(crate::checkpoint::CHECKPOINT_WIRE_LEN)?)
+            .map_err(SnapshotError::Checkpoint)?;
+        checkpoint.verify(quorum_key).map_err(SnapshotError::Checkpoint)?;
+        let floor = epoch_floor.current();
+        if checkpoint.epoch < floor {
+            return Err(SnapshotError::EpochRollback { floor, snapshot: checkpoint.epoch });
+        }
 
         let enrollment_count = c.count()?;
         let mut membership = MembershipRegistry::default();
-        let mut trusted = Vec::<NodeId>::new();
+        let mut trusted_candidates = Vec::<Enrollment>::new();
         for _ in 0..enrollment_count {
             let node_id = c.array16()?;
             let public_key = c.array32()?;
-            match c.byte()? {
-                0 => {},
-                1 => trusted.push(node_id),
-                _ => return Err(SnapshotError::Format("invalid trust flag")),
-            }
-            membership.enroll(Enrollment { node_id, public_key })
-                .map_err(|_| SnapshotError::Format("invalid enrollment"))?;
-        }
-        for node_id in trusted {
-            membership.mark_trusted(node_id)
-                .map_err(|_| SnapshotError::Format("trusted member is not enrolled"))?;
+            let enrollment = Enrollment { node_id, public_key };
+            let is_candidate = match c.byte()? {
+                0 => false,
+                1 => true,
+                _ => return Err(SnapshotError::Format("invalid trust candidate flag")),
+            };
+            membership.enroll(enrollment).map_err(|_| SnapshotError::Format("invalid enrollment"))?;
+            if is_candidate { trusted_candidates.push(enrollment); }
         }
 
-        let mut engine = Self::new(clock, membership);
         let receipt_count = c.count()?;
-        for _ in 0..receipt_count {
-            let receipt = decode_receipt(&mut c)?;
-            engine.ingest_receipt(receipt)?;
-        }
+        let mut receipts = Vec::with_capacity(receipt_count);
+        for _ in 0..receipt_count { receipts.push(decode_receipt(&mut c)?); }
 
         let post_count = c.count()?;
         let mut posts = Vec::with_capacity(post_count);
@@ -161,15 +178,98 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
             posts.push(signed);
         }
         c.finish()?;
-
-        // Per-author sequence order is required by AuthorLog. Cross-author
-        // ordering is irrelevant to each independent chain; HLC is restored
-        // separately from the persisted local watermark.
         posts.sort_by_key(|p| (p.post.author, p.post.seq));
+
+        // Validate every post's signature and author chain before including it in the root.
+        let mut validation_engine = Self::new(clock.clone(), membership.clone());
+        for receipt in &receipts {
+            receipt.verify(&membership).map_err(|_| SnapshotError::Format("invalid evidence receipt"))?;
+        }
+        for signed in &posts {
+            validation_engine.membership().verify_signed_post(signed)
+                .map_err(|_| SnapshotError::Format("signed post is not from an enrolled author"))?;
+            validation_engine.ingest_signed_post(signed.clone(), max_remote_ahead_ms)
+                .map_err(|_| SnapshotError::Format("signed-post chain or timestamp validation failed"))?;
+        }
+        let admitted_posts: Vec<_> = validation_engine.signed_posts().map(|p| p.post.clone()).collect();
+        if compute_ledger_root(&admitted_posts) != checkpoint.ledger_root {
+            return Err(SnapshotError::Format("checkpoint ledger root does not match admitted posts"));
+        }
+
+        membership.apply_checkpoint(&checkpoint, quorum_key, &trusted_candidates)
+            .map_err(SnapshotError::Checkpoint)?;
+        // Advance the durable anti-rollback floor only after every checkpoint,
+        // membership, post, and ledger-root check has succeeded.
+        epoch_floor.advance(checkpoint.epoch)?;
+
+        let mut engine = Self::new(clock, membership);
+        for receipt in receipts { engine.ingest_receipt(receipt)?; }
         for signed in posts { engine.ingest_signed_post(signed, max_remote_ahead_ms)?; }
         engine.clock_mut().restore_hlc(watermark)
             .map_err(|e| SnapshotError::Engine(PrudenceEngineError::Clock(e)))?;
         Ok(engine)
+    }
+}
+
+
+/// Durable monotonic epoch floor. The checksum detects torn/corrupt writes;
+/// filesystem access control is still required against an attacker who can
+/// replace both this file and the snapshot.
+#[derive(Debug, Clone)]
+pub struct CheckpointEpochFloor {
+    path: PathBuf,
+    epoch: u32,
+}
+impl CheckpointEpochFloor {
+    pub fn open_or_init(path: impl AsRef<Path>) -> Result<Self, SnapshotError> {
+        let path = path.as_ref().to_path_buf();
+        if path.exists() {
+            let bytes = fs::read(&path)?;
+            if bytes.len() != 8 + 4 + 32 || &bytes[..8] != FLOOR_MAGIC {
+                return Err(SnapshotError::Format("invalid checkpoint epoch floor"));
+            }
+            let digest = Sha256::digest(&bytes[..12]);
+            if digest.as_slice() != &bytes[12..] {
+                return Err(SnapshotError::Format("checkpoint epoch floor checksum mismatch"));
+            }
+            let epoch = u32::from_be_bytes(bytes[8..12].try_into().unwrap());
+            Ok(Self { path, epoch })
+        } else {
+            let floor = Self { path, epoch: 0 };
+            floor.write_atomic()?;
+            Ok(floor)
+        }
+    }
+    pub fn current(&self) -> u32 { self.epoch }
+    pub fn advance(&mut self, epoch: u32) -> Result<(), SnapshotError> {
+        if epoch < self.epoch {
+            return Err(SnapshotError::EpochRollback { floor: self.epoch, snapshot: epoch });
+        }
+        if epoch > self.epoch {
+            self.epoch = epoch;
+            self.write_atomic()?;
+        }
+        Ok(())
+    }
+    fn write_atomic(&self) -> Result<(), SnapshotError> {
+        let mut bytes = Vec::with_capacity(44);
+        bytes.extend_from_slice(FLOOR_MAGIC);
+        put_u32(&mut bytes, self.epoch);
+        let digest = Sha256::digest(&bytes);
+        bytes.extend_from_slice(&digest);
+        let temp = temporary_path(&self.path);
+        let result = (|| -> Result<(), SnapshotError> {
+            let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            fs::rename(&temp, &self.path)?;
+            if let Some(parent) = self.path.parent() {
+                if !parent.as_os_str().is_empty() { File::open(parent)?.sync_all()?; }
+            }
+            Ok(())
+        })();
+        if result.is_err() { let _ = fs::remove_file(&temp); }
+        result
     }
 }
 
