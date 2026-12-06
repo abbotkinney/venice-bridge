@@ -141,7 +141,7 @@ impl Feed {
             }
         }
         records.sort_by_key(|r| r.event_id);
-        let post_ids:BTreeSet<u64>=records.iter().filter_map(|r|matches!(r.event,BoardEvent::Post{..}).then_some(r.event_id)).collect();
+        let post_ids:BTreeSet<u64>=records.iter().filter_map(|r|matches!(&r.event,BoardEvent::Post{..}).then_some(r.event_id)).collect();
         let mut feed=Feed::default();
         let mut seen_votes=BTreeSet::new();
         for record in records {
@@ -159,8 +159,8 @@ impl Feed {
             }
         }
         feed.posts.sort_by(|a,b| {
-            let ta=match a.event {BoardEvent::Post{created,..}=>created,_=>0};
-            let tb=match b.event {BoardEvent::Post{created,..}=>created,_=>0};
+            let ta=match &a.event {BoardEvent::Post{created,..}=>*created,_=>0};
+            let tb=match &b.event {BoardEvent::Post{created,..}=>*created,_=>0};
             tb.cmp(&ta).then_with(||b.event_id.cmp(&a.event_id))
         });
         feed
@@ -191,13 +191,13 @@ mod tests {
         a.peer_up(2); b.peer_up(1);
         let post=BoardEvent::Post{category:0,created:100,handle:4,title:"Free wheels".into(),body:"Pick up".into()};
         publish(&mut a,100,&post).unwrap();
-        let frame=a.pop_event().unwrap(); b.on_frame(1,&frame[9..]);
+        let frame=a.stored_frame(100).unwrap(); b.on_frame(1,&frame);
         let vote=BoardEvent::Vote{target:100,actor:[8;16],value:1};
         publish(&mut a,101,&vote).unwrap();
-        let frame=a.pop_event().unwrap(); b.on_frame(1,&frame[9..]);
+        let frame=a.stored_frame(101).unwrap(); b.on_frame(1,&frame);
         let reply=BoardEvent::Reply{target:100,created:101,handle:9,body:"Still there?".into()};
         publish(&mut a,102,&reply).unwrap();
-        let frame=a.pop_event().unwrap(); b.on_frame(1,&frame[9..]);
+        let frame=a.stored_frame(102).unwrap(); b.on_frame(1,&frame);
         let feed=Feed::from_mesh(&b);
         assert_eq!(feed.posts.len(),1);
         assert_eq!(feed.votes.get(&100),Some(&1));
