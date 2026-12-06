@@ -11,6 +11,7 @@ This document is an organizing contract, not evidence that every listed module i
 - [AREDN Network Integration](AREDN-INTEGRATION.md) — read-only adapter architecture for authorized AREDN inventory, RF/DTD/supernode topology, provenance, and telemetry. Specification only; no live connector is implied.
 
 - [External Mesh Compatibility Assessment](EXTERNAL-MESH-COMPATIBILITY.md) — design-only assessment of SignalMatrix and Crow, proposed Venice Bridge boundaries, integration risks, and verification plan. No integration or deployment is implied.
+- [Southern California Mesh Ecosystem](SOUTHERN-CALIFORNIA-MESH-ECOSYSTEM.md) — field-reported Meshtastic and MeshCore activity, regional observations, independent adapter boundaries, congestion/privacy controls, and staged verification plan. Research only; reported counts, locations, and configurations are not live-verified inventory or permission to connect.
 
 ## Status legend
 
@@ -60,6 +61,8 @@ This document is an organizing contract, not evidence that every listed module i
 │
 ├── adapters/
 │   ├── transport/                  # PARTIAL: Wi-Fi, mesh, LoRa, VPN and future transport bridges
+│   │   ├── meshtastic/             # RESERVED: protocol-specific adapter; not implemented
+│   │   └── meshcore/               # RESERVED: protocol-specific adapter; not implemented
 │   ├── radio/                      # PARTIAL: vendor/radio adapters
 │   ├── arden/                      # VERIFY: Arden adapter home
 │   ├── oracle/                     # RESERVED: Oracle control-plane/API adapter
@@ -104,6 +107,14 @@ Prudence owns evidence receipts, validation context, membership views, policy ev
 Radio owns radio abstractions and transport-facing capabilities. Spectrum Manager owns inventory, telemetry, authorization-status reporting, topology observations, and its viewer/API boundary. AFC/GVP fields remain informational unless an independently approved and authenticated provider workflow is implemented. No placeholder grants radio authorization or permits transmit configuration changes.
 
 AREDN is represented by a source-specific, read-only adapter under `adapters/aredn/`, with Spectrum Manager owning normalized inventory/topology observations and telemetry. Keep RF, wired DTD, and supernode/WireGuard relationships as distinct link types. The architecture and owner-supplied historical observations are documented in [AREDN-INTEGRATION.md](AREDN-INTEGRATION.md); this is a specification, not a completed connector or verified route.
+
+### Meshtastic and MeshCore
+
+Treat Meshtastic and MeshCore as separate external mesh transports with independent adapter boundaries under `adapters/transport/meshtastic/` and `adapters/transport/meshcore/`. These are **RESERVED** target locations, not evidence of adapter code. Preserve each protocol's native message identity, addressing, payload limits, acknowledgements, hop/forwarding semantics, and connection model; a shared Bridge interface must not erase those differences.
+
+Spectrum Manager owns radio/network inventory observations, source provenance, topology projections, and telemetry freshness. It is not the message broker, protocol implementation, or radio-control authority. The Venice Bridge runtime owns policy-gated routing coordination and audit. Cross-network forwarding is disabled by default and requires separate operator authorization, explicit allowlists, deduplication, loop prevention, and privacy/regulatory review.
+
+Keep Venice.local Wi-Fi/LAN and local music services operational without either LoRa mesh or the Oracle VPS. Venice Voice media remains on its dedicated calling/media architecture; LoRa mesh is not a voice-media path. Regional observations, reported community activity, caveats, and the staged verification plan are maintained in [SOUTHERN-CALIFORNIA-MESH-ECOSYSTEM.md](SOUTHERN-CALIFORNIA-MESH-ECOSYSTEM.md). Reported counts, node locations, and radio settings are attributed observations, not live-verified inventory or permission to connect.
 
 ### FTW Ring, Venice Tag, Beach Board and Voice
 
