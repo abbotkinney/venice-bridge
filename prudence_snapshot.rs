@@ -195,10 +195,12 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
                 Ok(canonical_engine)
             }
             (None, None) => {
+                // Invalid staged state is discarded durably even when the
+                // canonical candidate is also unusable. At floor E this still
+                // fails closed: cleanup must never authorize rollback.
+                remove_staged_snapshot_if_present(&staged_path, canonical_path)?;
                 // Re-run canonical restoration only to return its precise
-                // failure (not a generic "no candidate" error). This also
-                // guarantees floor-E recovery fails closed if canonical is
-                // below E and staged is absent or invalid.
+                // failure (not a generic "no candidate" error).
                 Self::restore_candidate(
                     make_clock(), canonical_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
                 )
