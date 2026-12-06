@@ -127,7 +127,7 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         let engine = Self::restore_candidate(
             clock, path, max_remote_ahead_ms, quorum_key, minimum_epoch,
         )?;
-        epoch_floor.advance(engine.membership().checkpoint_epoch())?;
+        epoch_floor.advance(snapshot_epoch(&engine))?;
         Ok(engine)
     }
 
@@ -151,32 +151,59 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         let staged_path = staged_snapshot_path(canonical_path);
         let minimum_epoch = epoch_floor.current();
 
-        if staged_path.exists() {
-            match Self::restore_candidate(
+        // Replay both candidates independently. Comparing validated epochs
+        // prevents a valid but older staged file from replacing a newer
+        // canonical snapshot.
+        let staged = if staged_path.exists() {
+            Self::restore_candidate(
                 make_clock(), &staged_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
-            ) {
-                Ok(engine) => {
-                    let accepted_epoch = engine.membership().checkpoint_epoch();
+            ).ok()
+        } else {
+            None
+        };
+        let canonical = if canonical_path.exists() {
+            Self::restore_candidate(
+                make_clock(), canonical_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
+            ).ok()
+        } else {
+            None
+        };
+
+        match (staged, canonical) {
+            (Some(staged_engine), Some(canonical_engine)) => {
+                let staged_epoch = snapshot_epoch(&staged_engine);
+                let canonical_epoch = snapshot_epoch(&canonical_engine);
+                if staged_epoch > canonical_epoch {
                     promote_staged_snapshot(&staged_path, canonical_path)?;
-                    epoch_floor.advance(accepted_epoch)?;
-                    return Ok(engine);
-                }
-                Err(_) => {
-                    // A bad staged file is never trusted. Remove it durably
-                    // before attempting canonical fallback with a fresh clock.
-                    fs::remove_file(&staged_path)?;
-                    sync_parent_dir(canonical_path)?;
+                    epoch_floor.advance(staged_epoch)?;
+                    Ok(staged_engine)
+                } else {
+                    remove_staged_snapshot(&staged_path, canonical_path)?;
+                    epoch_floor.advance(canonical_epoch)?;
+                    Ok(canonical_engine)
                 }
             }
+            (Some(staged_engine), None) => {
+                let staged_epoch = snapshot_epoch(&staged_engine);
+                promote_staged_snapshot(&staged_path, canonical_path)?;
+                epoch_floor.advance(staged_epoch)?;
+                Ok(staged_engine)
+            }
+            (None, Some(canonical_engine)) => {
+                remove_staged_snapshot_if_present(&staged_path, canonical_path)?;
+                epoch_floor.advance(snapshot_epoch(&canonical_engine))?;
+                Ok(canonical_engine)
+            }
+            (None, None) => {
+                // Re-run canonical restoration only to return its precise
+                // failure (not a generic "no candidate" error). This also
+                // guarantees floor-E recovery fails closed if canonical is
+                // below E and staged is absent or invalid.
+                Self::restore_candidate(
+                    make_clock(), canonical_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
+                )
+            }
         }
-
-        let engine = Self::restore_candidate(
-            make_clock(), canonical_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
-        )?;
-        // This also repairs the crash window where staged -> canonical rename
-        // completed but the floor update did not.
-        epoch_floor.advance(engine.membership().checkpoint_epoch())?;
-        Ok(engine)
     }
 
     fn restore_candidate(
@@ -343,6 +370,25 @@ impl CheckpointEpochFloor {
     }
 }
 
+fn snapshot_epoch<C: VeniceClock>(engine: &super::prudence_glue::PrudenceEngine<C>) -> u32 {
+    engine.membership().latest_checkpoint
+        .as_ref()
+        .expect("restored snapshots always carry a verified checkpoint")
+        .epoch
+}
+
+fn remove_staged_snapshot(staged: &Path, canonical: &Path) -> Result<(), SnapshotError> {
+    fs::remove_file(staged)?;
+    sync_parent_dir(canonical)
+}
+
+fn remove_staged_snapshot_if_present(staged: &Path, canonical: &Path) -> Result<(), SnapshotError> {
+    if staged.exists() {
+        remove_staged_snapshot(staged, canonical)?;
+    }
+    Ok(())
+}
+
 fn staged_snapshot_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(".staged");
@@ -479,7 +525,7 @@ mod staged_recovery_tests {
             || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
         ).unwrap();
 
-        assert_eq!(engine.membership().checkpoint_epoch(), 2);
+        assert_eq!(snapshot_epoch(&engine), 2);
         assert_eq!(floor.current(), 2);
         assert!(!staged.exists());
         let reopened = CheckpointEpochFloor::open_or_init(&floor_path).unwrap();
@@ -502,7 +548,7 @@ mod staged_recovery_tests {
             || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
         ).unwrap();
 
-        assert_eq!(engine.membership().checkpoint_epoch(), 1);
+        assert_eq!(snapshot_epoch(&engine), 1);
         assert_eq!(floor.current(), 1);
         assert!(!staged.exists());
         fs::remove_dir_all(dir).unwrap();
