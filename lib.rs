@@ -28,6 +28,7 @@ pub mod clock;
 pub mod envelope_framing;
 pub mod prudence_glue;
 pub mod prudence_snapshot;
+pub mod pop_api_binary;
 pub mod checkpoint;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
