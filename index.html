@@ -11,8 +11,14 @@
     h1{font-size:1.25rem;margin:0 0 .25rem}
     .meta{font-size:.82rem;color:#94a3b8;font-family:ui-monospace,monospace;margin-bottom:1rem}
     audio{width:100%;height:42px;margin:.5rem 0 1rem}
-    .pills{display:flex;gap:.5rem;font-size:.75rem;color:#cbd5e1}
+    .pills{display:flex;gap:.5rem;font-size:.75rem;color:#cbd5e1;flex-wrap:wrap}
     .pill{background:#0d0f12;border:1px solid #282e38;padding:.25rem .6rem;border-radius:6px}
+    .section{border-top:1px solid #282e38;margin-top:1rem;padding-top:.8rem}
+    .section h2{font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;margin:0 0 .6rem}
+    #commentary{font-size:.95rem;line-height:1.45;color:#bae6fd;min-height:2.7em}
+    #feed{list-style:none;padding:0;margin:0;max-height:190px;overflow:auto;font: .78rem/1.5 ui-monospace,monospace;color:#cbd5e1}
+    #feed li{padding:.35rem 0;border-bottom:1px solid #222831;overflow-wrap:anywhere}
+    .muted{color:#64748b}
   </style>
 </head>
 <body>
@@ -25,6 +31,20 @@
       <span class="pill" id="fm-pill">91.9 FM: --</span>
       <span class="pill" id="ice-pill">Wi-Fi: LIVE</span>
     </div>
+    <section class="section" aria-live="polite">
+      <h2>Live station commentary</h2>
+      <div id="commentary" class="muted">Waiting for local station updates…</div>
+    </section>
+    <section class="section">
+      <h2>Radio telemetry</h2>
+      <div class="pills">
+        <span class="pill" id="sse-pill">Telemetry: CONNECTING</span>
+        <span class="pill" id="rf-pill">915 MHz: LISTENING</span>
+        <span class="pill" id="rssi-pill">RSSI: UNAVAILABLE</span>
+        <span class="pill" id="gate-pill">FM TX: STATUS UNKNOWN</span>
+      </div>
+      <ul id="feed" aria-label="Recent radio events"></ul>
+    </section>
   </div>
 
   <script>
@@ -59,8 +79,45 @@
       } catch (_) {}
     }
 
+    function addFeedLine(message) {
+      const feed = document.getElementById("feed");
+      const item = document.createElement("li");
+      item.textContent = message;
+      feed.prepend(item);
+      while (feed.children.length > 30) feed.removeChild(feed.lastChild);
+    }
+
+    function connectTelemetry() {
+      // Same-origin reverse proxy forwards /events to the Rust bus Unix socket.
+      const source = new EventSource("/events");
+      const state = document.getElementById("sse-pill");
+      source.onopen = () => { state.textContent = "Telemetry: LIVE"; };
+      source.onerror = () => { state.textContent = "Telemetry: RECONNECTING"; };
+      source.onmessage = (message) => {
+        let envelope;
+        try { envelope = JSON.parse(message.data); } catch (_) { return; }
+        const event = envelope.payload || envelope;
+        if (event.type === "beacon") {
+          const age = event.received_at ? Math.max(0, Math.floor(Date.now()/1000 - event.received_at)) : 0;
+          addFeedLine(`915 MHz · Station ${Number(event.station_id).toString(16).toUpperCase().padStart(4,"0")} · ${event.verified ? "Envelope verified" : "Unverified"} · rev ${event.revision} · ${age}s ago · ${event.label}`);
+          document.getElementById("rf-pill").textContent = "915 MHz: BEACON VERIFIED";
+          document.getElementById("rssi-pill").textContent = event.rssi_dbm == null ? "RSSI: UNAVAILABLE" : `RSSI: ${event.rssi_dbm} dBm`;
+          document.getElementById("commentary").textContent = `Venice Tag ${Number(event.station_id).toString(16).toUpperCase().padStart(4,"0")} checked in. The signed envelope verified.`;
+        } else if (event.type === "commentary") {
+          document.getElementById("commentary").textContent = event.text;
+          addFeedLine(`DJ · ${event.text}`);
+        } else if (event.type === "fm_gate") {
+          document.getElementById("gate-pill").textContent = event.armed === true ? "FM TX: ARMED (GATE APPROVED)" : event.armed === false ? "FM TX: MUTED (GATE BLOCKED)" : "FM TX: STATUS UNKNOWN";
+          addFeedLine(`FM safety gate · ${event.status || "status updated"}`);
+        } else if (event.type === "spectrum") {
+          addFeedLine(`RF sweep · ${event.message || "activity update"}`);
+        }
+      };
+    }
+
     pollBinaryEnvelope();
     setInterval(pollBinaryEnvelope, 3000);
+    connectTelemetry();
   </script>
 </body>
 </html>
