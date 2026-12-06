@@ -19,7 +19,7 @@ pub const FIXED_OVERHEAD: usize = 85 + 16 + 64;
 pub const MAX_PLAINTEXT: usize = 1_048_576;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Error { InvalidKey, InvalidKeyCertificate, RecipientMismatch, SenderNotEnrolled, InvalidSignature, InvalidEnvelope, DecryptionFailed, TooLarge, Replay }
+pub enum Error { InvalidKey, InvalidKeyCertificate, RecipientMismatch, SenderNotEnrolled, InvalidSignature, InvalidEnvelope, DecryptionFailed, TooLarge, Replay, ReplayStoreUnavailable }
 impl fmt::Display for Error { fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result { write!(f,"{self:?}") } }
 impl std::error::Error for Error {}
 
@@ -30,9 +30,11 @@ impl CertifiedKey {
   let mut v=Vec::with_capacity(DOMAIN.len()+52);v.extend_from_slice(DOMAIN);v.extend_from_slice(b"KEY");
   v.extend_from_slice(node);v.extend_from_slice(&epoch.to_le_bytes());v.extend_from_slice(public);v
  }
- pub fn issue(node_id:NodeId,epoch:u32,public:[u8;32],identity:&SigningKey)->Self{
+ pub fn issue(node_id:NodeId,epoch:u32,public:[u8;32],identity:&SigningKey)->Result<Self,Error>{
+  let derived=crate::node_id_from_ed25519_public_key(&identity.verifying_key().to_bytes());
+  if derived!=node_id{return Err(Error::InvalidKeyCertificate)}
   let signature=identity.sign(&Self::bytes(&node_id,epoch,&public)).to_bytes();
-  Self{node_id,epoch,public,signature}
+  Ok(Self{node_id,epoch,public,signature})
  }
  pub fn verify(&self,enrollment:&Enrollment)->Result<(),Error>{
   if enrollment.node_id!=self.node_id{return Err(Error::InvalidKeyCertificate)}
@@ -45,11 +47,11 @@ impl CertifiedKey {
 /// Store this private key in Android Keystore / OS secure storage, never in config.
 pub struct DeviceKey { secret:StaticSecret, pub certificate:CertifiedKey }
 impl DeviceKey {
- pub fn generate(identity:&SigningKey,epoch:u32)->Self{
+ pub fn generate(identity:&SigningKey,epoch:u32)->Result<Self,Error>{
   let secret=StaticSecret::random_from_rng(OsRng);
   let public=PublicKey::from(&secret).to_bytes();
   let node=crate::node_id_from_ed25519_public_key(&identity.verifying_key().to_bytes());
-  Self{secret,certificate:CertifiedKey::issue(node,epoch,public,identity)}
+  Ok(Self{secret,certificate:CertifiedKey::issue(node,epoch,public,identity)?})
  }
 }
 
@@ -113,15 +115,38 @@ pub fn open(envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry)-
  Ok((sender,id,plaintext))
 }
 
-/// Bounded duplicate filter only. Persist IDs atomically with side effects in production.
-pub struct ReplayGuard { cap:usize, seen:BTreeSet<[u8;16]>, order:VecDeque<[u8;16]> }
+/// Implementations must atomically claim (sender, message_id) and persist the
+/// claim. Return Ok(false) for a duplicate; return ReplayStoreUnavailable if
+/// durable storage cannot safely complete the claim.
+pub trait ReplayStore {
+ fn claim_once(&mut self,sender:NodeId,message_id:[u8;16])->Result<bool,Error>;
+}
+
+/// Verify, decrypt, and atomically claim a message before the caller performs
+/// non-idempotent application effects. A durable ReplayStore is required in
+/// production; this function does not itself make the application transaction atomic.
+pub fn open_once<S:ReplayStore>(envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry,store:&mut S)->Result<(NodeId,[u8;16],Vec<u8>),Error>{
+ let opened=open(envelope,recipient,membership)?;
+ if !store.claim_once(opened.0,opened.1)? { return Err(Error::Replay); }
+ Ok(opened)
+}
+
+/// Bounded in-memory test/development guard only; eviction means old IDs can
+/// eventually be accepted again. Never use this as production replay storage.
+pub struct ReplayGuard { cap:usize, seen:BTreeSet<(NodeId,[u8;16])>, order:VecDeque<(NodeId,[u8;16])> }
 impl ReplayGuard {
  pub fn new(capacity:usize)->Self{Self{cap:capacity.max(1),seen:BTreeSet::new(),order:VecDeque::new()}}
- pub fn accept_once(&mut self,id:[u8;16])->Result<(),Error>{
-  if self.seen.contains(&id){return Err(Error::Replay)}
-  self.seen.insert(id);self.order.push_back(id);
+ pub fn accept_once(&mut self,sender:NodeId,id:[u8;16])->Result<(),Error>{
+  let key=(sender,id);
+  if self.seen.contains(&key){return Err(Error::Replay)}
+  self.seen.insert(key);self.order.push_back(key);
   while self.order.len()>self.cap{if let Some(old)=self.order.pop_front(){self.seen.remove(&old);}}
   Ok(())
+ }
+}
+impl ReplayStore for ReplayGuard {
+ fn claim_once(&mut self,sender:NodeId,id:[u8;16])->Result<bool,Error>{
+  match self.accept_once(sender,id){Ok(())=>Ok(true),Err(Error::Replay)=>Ok(false),Err(e)=>Err(e)}
  }
 }
 
@@ -129,9 +154,14 @@ impl ReplayGuard {
 mod tests {
  use super::*;
  use ed25519_dalek::SigningKey;
+ #[test] fn key_certificate_cannot_be_issued_for_another_identity(){
+  let a=SigningKey::from_bytes(&[8;32]);let b=SigningKey::from_bytes(&[9;32]);
+  let node=crate::node_id_from_ed25519_public_key(&b.verifying_key().to_bytes());
+  assert_eq!(CertifiedKey::issue(node,1,[7;32],&a),Err(Error::InvalidKeyCertificate));
+ }
  #[test] fn encrypted_authenticated_roundtrip_and_replay(){
   let sender=SigningKey::from_bytes(&[3;32]);let recipient_id=SigningKey::from_bytes(&[4;32]);
-  let recipient=DeviceKey::generate(&recipient_id,1);
+  let recipient=DeviceKey::generate(&recipient_id,1).unwrap();
   let recipient_enrollment=Enrollment::from_public_key(recipient_id.verifying_key().to_bytes());
   let mut members=MembershipRegistry::default();
   members.enroll(Enrollment::from_public_key(sender.verifying_key().to_bytes())).unwrap();
@@ -142,7 +172,7 @@ mod tests {
   let (sender_id,id,opened)=open(&sealed,&recipient,&members).unwrap();
   assert_eq!(sender_id,crate::node_id_from_ed25519_public_key(&sender.verifying_key().to_bytes()));
   assert_eq!(opened,msg);
-  let mut replay=ReplayGuard::new(8);replay.accept_once(id).unwrap();assert_eq!(replay.accept_once(id),Err(Error::Replay));
+  let mut replay=ReplayGuard::new(8);replay.accept_once(sender_id,id).unwrap();assert_eq!(replay.accept_once(sender_id,id),Err(Error::Replay));
   let mut changed=sealed;changed[90]^=1;assert!(open(&changed,&recipient,&members).is_err());
  }
 }
