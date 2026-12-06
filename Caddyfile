@@ -1,0 +1,18 @@
+# One-origin local test front end for Venice Tag Radio.
+# Run Caddy on :8080 for a LAN-only test. Do not expose Icecast port 8000
+# directly; bind Icecast to 127.0.0.1 in icecast.xml when enabling this proxy.
+:8080 {
+    @radio_events path /events /radio-health
+    handle @radio_events {
+        route {
+            @health path /radio-health
+            rewrite @health /health
+            reverse_proxy unix//run/venice-radio/events.sock
+        }
+    }
+
+    # Keep /live.mp3, /np.bin, Icecast status, and static web files same-origin.
+    handle {
+        reverse_proxy 127.0.0.1:8000
+    }
+}
