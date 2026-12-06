@@ -7,13 +7,14 @@ import hashlib
 import threading
 import serial
 
+from radio_security import load_shared_secret
+
 PLAYOUT_SOCK = "/run/venice-radio/playout.sock"
 RUST_IPC_SOCK = "/run/venice-radio/rust_bus.sock"
 SERIAL_PORT = "/dev/ttyACM0"
 BAUD_RATE = 115200
 
 STATION_ID = 0x0902
-SHARED_SECRET = b"venice-tag-binary-secret-key"
 BEACON_INTERVAL_SEC = 5.0
 
 state_lock = threading.Lock()
@@ -32,7 +33,12 @@ def compute_content_hash(filepath: str) -> bytes:
         return b"\x00" * 8
 
 
-def pack_binary_envelope(content_hash: bytes, artist: str, title: str, rev: int) -> bytes:
+def pack_binary_envelope(content_hash: bytes, artist: str, title: str, rev: int, shared_secret: bytes) -> bytes:
+    if len(shared_secret) != 32:
+        raise ValueError("radio HMAC key must be exactly 32 bytes")
+    if len(content_hash) != 8:
+        raise ValueError("content hash must be exactly 8 bytes")
+
     now = int(time.time())
     expires = now + 300
     flags = 0x03
@@ -53,7 +59,7 @@ def pack_binary_envelope(content_hash: bytes, artist: str, title: str, rev: int)
         label_bytes,
     )
 
-    mac = hmac.new(SHARED_SECRET, body, hashlib.sha256).digest()[:16]
+    mac = hmac.new(shared_secret, body, hashlib.sha256).digest()[:16]
     return body + mac
 
 
@@ -67,7 +73,7 @@ def forward_to_rust_ipc(frame: bytes):
         pass
 
 
-def playout_listener():
+def playout_listener(shared_secret: bytes):
     global current_frame, catalog_rev
     os.makedirs(os.path.dirname(PLAYOUT_SOCK), exist_ok=True)
     if os.path.exists(PLAYOUT_SOCK):
@@ -91,7 +97,7 @@ def playout_listener():
             digest = compute_content_hash(filepath)
             with state_lock:
                 catalog_rev += 1
-                frame = pack_binary_envelope(digest, artist, title, catalog_rev)
+                frame = pack_binary_envelope(digest, artist, title, catalog_rev, shared_secret)
                 current_frame[:] = frame
 
             forward_to_rust_ipc(frame)
@@ -116,6 +122,7 @@ def radio_beacon_loop():
 
 
 if __name__ == "__main__":
-    t_sock = threading.Thread(target=playout_listener, daemon=True)
+    shared_secret = load_shared_secret()
+    t_sock = threading.Thread(target=playout_listener, args=(shared_secret,), daemon=True)
     t_sock.start()
     radio_beacon_loop()
