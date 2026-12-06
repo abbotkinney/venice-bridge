@@ -56,7 +56,9 @@ pub enum HamError {
 pub fn normalize_callsign(s: &str) -> Result<String, HamError> {
     let up = s.trim().to_ascii_uppercase();
     let ok_len = (3..=MAX_CALLSIGN).contains(&up.len());
-    let ok_chars = up.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/');
+    let ok_chars = up
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/');
     let has_letter = up.bytes().any(|b| b.is_ascii_uppercase());
     let has_digit = up.bytes().any(|b| b.is_ascii_digit());
     if ok_len && ok_chars && has_letter && has_digit {
@@ -68,7 +70,12 @@ pub fn normalize_callsign(s: &str) -> Result<String, HamError> {
 
 /// Build a plaintext ham frame. `max_total` is the radio's payload cap (e.g. 200 for
 /// Meshtastic, 165 for MeshCore datagrams).
-pub fn encode(callsign: &str, kind: Kind, payload: &[u8], max_total: usize) -> Result<Vec<u8>, HamError> {
+pub fn encode(
+    callsign: &str,
+    kind: Kind,
+    payload: &[u8],
+    max_total: usize,
+) -> Result<Vec<u8>, HamError> {
     let cs = normalize_callsign(callsign)?;
     let total = 2 + cs.len() + 1 + payload.len();
     if total > max_total {
@@ -101,7 +108,11 @@ pub fn decode(b: &[u8]) -> Result<HamFrame, HamError> {
     let cs = std::str::from_utf8(&b[2..2 + n]).map_err(|_| HamError::Malformed)?;
     let callsign = normalize_callsign(cs)?;
     let kind = Kind::from_u8(b[2 + n]).ok_or(HamError::Malformed)?;
-    Ok(HamFrame { callsign, kind, payload: b[3 + n..].to_vec() })
+    Ok(HamFrame {
+        callsign,
+        kind,
+        payload: b[3 + n..].to_vec(),
+    })
 }
 
 /// Tells the app when it must send an identifying frame. Time is passed in (seconds), so the
@@ -116,7 +127,11 @@ pub struct IdTimer {
 impl IdTimer {
     /// Default 10 minutes. UNVERIFIED for any jurisdiction: confirm locally.
     pub fn new(interval_s: u64) -> Self {
-        IdTimer { interval_s, last_id: None, transmitted_since: false }
+        IdTimer {
+            interval_s,
+            last_id: None,
+            transmitted_since: false,
+        }
     }
     pub fn default_us() -> Self {
         Self::new(600)
@@ -184,9 +199,15 @@ mod tests {
 
     #[test]
     fn refuses_without_callsign_and_when_too_long() {
-        assert_eq!(encode("", Kind::Text, b"x", 200), Err(HamError::BadCallsign));
+        assert_eq!(
+            encode("", Kind::Text, b"x", 200),
+            Err(HamError::BadCallsign)
+        );
         let big = vec![b'a'; 200];
-        assert_eq!(encode("KJ6ABC", Kind::Text, &big, 200), Err(HamError::TooLong));
+        assert_eq!(
+            encode("KJ6ABC", Kind::Text, &big, 200),
+            Err(HamError::TooLong)
+        );
         let ok = vec![b'a'; 200 - 2 - 6 - 1];
         assert!(encode("KJ6ABC", Kind::Text, &ok, 200).is_ok());
     }
@@ -194,9 +215,15 @@ mod tests {
     #[test]
     fn decode_rejects_junk() {
         assert_eq!(decode(&[]), Err(HamError::Malformed));
-        assert_eq!(decode(&[9, 3, b'A', b'B', b'1', 0]), Err(HamError::Malformed));
+        assert_eq!(
+            decode(&[9, 3, b'A', b'B', b'1', 0]),
+            Err(HamError::Malformed)
+        );
         assert_eq!(decode(&[1, 6, b'A', b'B']), Err(HamError::Malformed));
-        assert_eq!(decode(&[1, 3, b'A', b'B', b'1', 9]), Err(HamError::Malformed));
+        assert_eq!(
+            decode(&[1, 3, b'A', b'B', b'1', 9]),
+            Err(HamError::Malformed)
+        );
     }
 
     #[test]

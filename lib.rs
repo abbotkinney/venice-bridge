@@ -1,4 +1,3 @@
-
 //! Proof of Prudence ledger — layers 1, 2, 5 and 8.
 //!
 //! Implemented here:
@@ -17,18 +16,18 @@
 //! This draft uses `sha2` for the record hash. The real project must reconcile
 //! this with its existing crypto dependencies and canonical FTW identity types.
 
-pub mod types;
-pub mod store;
-pub mod mesh;
 pub mod board;
-pub mod identity;
-pub mod ledger_policy;
-pub mod transport;
+pub mod checkpoint;
 pub mod clock;
 pub mod envelope_framing;
+pub mod identity;
+pub mod ledger_policy;
+pub mod mesh;
 pub mod prudence_glue;
 pub mod prudence_snapshot;
-pub mod checkpoint;
+pub mod store;
+pub mod transport;
+pub mod types;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
@@ -127,6 +126,7 @@ pub struct MembershipRegistry {
 
 impl MembershipRegistry {
     /// Promote an already-enrolled member into the trusted tier.
+    #[allow(dead_code)]
     pub(crate) fn mark_trusted(&mut self, node_id: NodeId) -> Result<(), MembershipError> {
         if !self.enrollments.contains_key(&node_id) {
             return Err(MembershipError::NotEnrolled { node_id });
@@ -1299,26 +1299,35 @@ mod tests {
     fn evidence_store_accessor_returns_all_receipts_in_id_order() {
         let issuer_a = SigningKey::from_bytes(&[81; 32]);
         let issuer_b = SigningKey::from_bytes(&[82; 32]);
-        let issuer_a_id = node_id_from_ed25519_public_key(
-            &issuer_a.verifying_key().to_bytes(),
-        );
-        let issuer_b_id = node_id_from_ed25519_public_key(
-            &issuer_b.verifying_key().to_bytes(),
-        );
+        let issuer_a_id = node_id_from_ed25519_public_key(&issuer_a.verifying_key().to_bytes());
+        let issuer_b_id = node_id_from_ed25519_public_key(&issuer_b.verifying_key().to_bytes());
         let mut store = EvidenceStore::default();
 
         let receipt_a = EvidenceReceipt::sign(
-            issuer_a_id, node(9), subject(1), ActionKind::Forwarded,
-            ActionResult::Success, subject(11), &issuer_a,
+            issuer_a_id,
+            node(9),
+            subject(1),
+            ActionKind::Forwarded,
+            ActionResult::Success,
+            subject(11),
+            &issuer_a,
         );
         let receipt_b = EvidenceReceipt::sign(
-            issuer_b_id, node(9), subject(2), ActionKind::Forwarded,
-            ActionResult::Success, subject(12), &issuer_b,
+            issuer_b_id,
+            node(9),
+            subject(2),
+            ActionKind::Forwarded,
+            ActionResult::Success,
+            subject(12),
+            &issuer_b,
         );
         let id_a = store.insert(receipt_a);
         let id_b = store.insert(receipt_b);
 
-        let ids: Vec<_> = store.all_receipts().map(EvidenceReceipt::receipt_id).collect();
+        let ids: Vec<_> = store
+            .all_receipts()
+            .map(EvidenceReceipt::receipt_id)
+            .collect();
         let mut expected = vec![id_a, id_b];
         expected.sort();
         assert_eq!(ids, expected);
@@ -2216,7 +2225,6 @@ mod tests {
 
 pub mod memory_transport;
 
-
 #[cfg(test)]
 mod glue_accessor_tests {
     use super::*;
@@ -2234,8 +2242,14 @@ mod glue_accessor_tests {
         membership.enroll(untrusted).unwrap();
         membership.mark_trusted(trusted.node_id).unwrap();
 
-        let trusted_ids: Vec<_> = membership.trusted_enrollments().map(|e| e.node_id).collect();
-        let untrusted_ids: Vec<_> = membership.untrusted_enrollments().map(|e| e.node_id).collect();
+        let trusted_ids: Vec<_> = membership
+            .trusted_enrollments()
+            .map(|e| e.node_id)
+            .collect();
+        let untrusted_ids: Vec<_> = membership
+            .untrusted_enrollments()
+            .map(|e| e.node_id)
+            .collect();
         let all_ids: Vec<_> = membership.all_enrollments().map(|e| e.node_id).collect();
 
         assert_eq!(trusted_ids, vec![trusted.node_id]);
@@ -2274,10 +2288,12 @@ mod glue_accessor_tests {
         let first_id = evidence.insert(first);
         let second_id = evidence.insert(second);
 
-        let ids: BTreeSet<_> = evidence.all_receipts().map(EvidenceReceipt::receipt_id).collect();
+        let ids: BTreeSet<_> = evidence
+            .all_receipts()
+            .map(EvidenceReceipt::receipt_id)
+            .collect();
         assert_eq!(ids, BTreeSet::from([first_id, second_id]));
     }
-
 
     #[test]
     fn verified_action_exposes_claim_data_read_only() {
@@ -2291,15 +2307,30 @@ mod glue_accessor_tests {
         membership.mark_trusted(witness.node_id).unwrap();
         let mut evidence = EvidenceStore::default();
         let receipt = EvidenceReceipt::sign(
-            witness.node_id, author.node_id, [50; 32],
-            ActionKind::CustodyPersisted, ActionResult::Success, [51; 32], &witness_key,
+            witness.node_id,
+            author.node_id,
+            [50; 32],
+            ActionKind::CustodyPersisted,
+            ActionResult::Success,
+            [51; 32],
+            &witness_key,
         );
         let receipt_id = evidence.insert(receipt);
         let post = PrudencePost {
-            version: 1, author: author.node_id, previous_hash: [0; 32], seq: 0,
-            hlc: HlcTimestamp { physical_ms: 1, logical: 0 }, wall_time_hint_ms: 1,
-            action: ActionKind::CustodyPersisted, subject_hash: [50; 32], policy_version: 1,
-            evidence_hashes: vec![receipt_id], result: ActionResult::Success,
+            version: 1,
+            author: author.node_id,
+            previous_hash: [0; 32],
+            seq: 0,
+            hlc: HlcTimestamp {
+                physical_ms: 1,
+                logical: 0,
+            },
+            wall_time_hint_ms: 1,
+            action: ActionKind::CustodyPersisted,
+            subject_hash: [50; 32],
+            policy_version: 1,
+            evidence_hashes: vec![receipt_id],
+            result: ActionResult::Success,
         };
         post.validate_size().unwrap();
         let signed = SignedPost::sign(post, &author_key);

@@ -69,7 +69,10 @@ mod tests {
             LedgerEventKind::CustodyReceipt,
             LedgerEventKind::FinalDeliveryReceipt,
         ] {
-            assert_eq!(evaluate(kind), LedgerPolicyDecision::Allow { policy_version: 1 });
+            assert_eq!(
+                evaluate(kind),
+                LedgerPolicyDecision::Allow { policy_version: 1 }
+            );
         }
     }
 

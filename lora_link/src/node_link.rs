@@ -70,7 +70,14 @@ pub struct NodeLink {
 impl NodeLink {
     /// `id_seed` should be random; packet ids count up from it.
     pub fn new(cfg: Config, id_seed: u32) -> NodeLink {
-        NodeLink { cfg, state: State::Disconnected, last_from_num: None, next_id: id_seed, actions: VecDeque::new(), rx: VecDeque::new() }
+        NodeLink {
+            cfg,
+            state: State::Disconnected,
+            last_from_num: None,
+            next_id: id_seed,
+            actions: VecDeque::new(),
+            rx: VecDeque::new(),
+        }
     }
 
     pub fn state(&self) -> State {
@@ -105,7 +112,10 @@ impl NodeLink {
     fn begin_config(&mut self) {
         self.actions.clear();
         self.state = State::Configuring;
-        self.actions.push_back(Action::WriteToRadio(wire::to_radio_want_config(self.cfg.config_id)));
+        self.actions
+            .push_back(Action::WriteToRadio(wire::to_radio_want_config(
+                self.cfg.config_id,
+            )));
         self.actions.push_back(Action::ReadFromRadio);
     }
 
@@ -119,7 +129,7 @@ impl NodeLink {
         if matches!(self.state, State::Disconnected | State::WaitMtu) {
             return;
         }
-        let rebooted = self.last_from_num.map_or(false, |last| n < last);
+        let rebooted = self.last_from_num.is_some_and(|last| n < last);
         self.last_from_num = Some(n);
         if rebooted {
             self.begin_config(); // the node restarted: it forgot us
@@ -141,7 +151,9 @@ impl NodeLink {
                     self.rx.push_back(p);
                 }
             }
-            Some(FromRadio::ConfigComplete(id)) if id == self.cfg.config_id => self.state = State::Ready,
+            Some(FromRadio::ConfigComplete(id)) if id == self.cfg.config_id => {
+                self.state = State::Ready
+            }
             Some(FromRadio::Rebooted) => {
                 self.begin_config();
                 return;
@@ -182,11 +194,28 @@ mod tests {
     const PORT: u32 = 300;
 
     fn link() -> NodeLink {
-        NodeLink::new(Config { portnum: PORT, channel: 0, hop_limit: 3, want_ack: false, config_id: 77 }, 1000)
+        NodeLink::new(
+            Config {
+                portnum: PORT,
+                channel: 0,
+                hop_limit: 3,
+                want_ack: false,
+                config_id: 77,
+            },
+            1000,
+        )
     }
 
     fn pkt_from_radio(port: u32, payload: &[u8]) -> Vec<u8> {
-        let mp = wire::encode_mesh_packet(&TxPacket { to: wire::BROADCAST, channel: 0, portnum: port, payload, id: 5, hop_limit: 2, want_ack: false });
+        let mp = wire::encode_mesh_packet(&TxPacket {
+            to: wire::BROADCAST,
+            channel: 0,
+            portnum: port,
+            payload,
+            id: 5,
+            hop_limit: 2,
+            want_ack: false,
+        });
         let mut fr = vec![0x12, mp.len() as u8]; // FromRadio.packet = field 2
         fr.extend(mp);
         fr
@@ -221,7 +250,10 @@ mod tests {
         l.connected();
         assert_eq!(drain(&mut l), vec![Action::RequestMtu(512)]);
         l.mtu_set();
-        assert_eq!(drain(&mut l), vec![Action::WriteToRadio(vec![0x18, 77]), Action::ReadFromRadio]);
+        assert_eq!(
+            drain(&mut l),
+            vec![Action::WriteToRadio(vec![0x18, 77]), Action::ReadFromRadio]
+        );
         assert_eq!(l.state(), State::Configuring);
         l.from_radio(&[0x08, 0x01]); // some config message: keep reading
         assert_eq!(drain(&mut l), vec![Action::ReadFromRadio]);
@@ -260,8 +292,18 @@ mod tests {
         assert_eq!(l.send(b"abc"), Ok(1001));
         let acts = drain(&mut l);
         assert_eq!(acts.len(), 2);
-        let Action::WriteToRadio(w) = &acts[0] else { panic!() };
-        let expect = wire::to_radio_packet(&TxPacket { to: wire::BROADCAST, channel: 0, portnum: PORT, payload: b"abc", id: 1000, hop_limit: 3, want_ack: false });
+        let Action::WriteToRadio(w) = &acts[0] else {
+            panic!()
+        };
+        let expect = wire::to_radio_packet(&TxPacket {
+            to: wire::BROADCAST,
+            channel: 0,
+            portnum: PORT,
+            payload: b"abc",
+            id: 1000,
+            hop_limit: 3,
+            want_ack: false,
+        });
         assert_eq!(w, &expect);
     }
 
@@ -291,7 +333,10 @@ mod tests {
         drain(&mut l);
         l.from_num(2);
         assert_eq!(l.state(), State::Configuring);
-        assert_eq!(drain(&mut l), vec![Action::WriteToRadio(vec![0x18, 77]), Action::ReadFromRadio]);
+        assert_eq!(
+            drain(&mut l),
+            vec![Action::WriteToRadio(vec![0x18, 77]), Action::ReadFromRadio]
+        );
     }
 
     #[test]

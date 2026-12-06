@@ -8,7 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static REQUESTS: AtomicU64 = AtomicU64::new(0);
 
-fn response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) -> std::io::Result<()> {
+fn response(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &str,
+) -> std::io::Result<()> {
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
@@ -20,7 +25,9 @@ fn response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str
 fn handle(mut stream: TcpStream) -> std::io::Result<()> {
     let mut request = [0u8; 4096];
     let size = stream.read(&mut request)?;
-    if size == 0 { return Ok(()); }
+    if size == 0 {
+        return Ok(());
+    }
     REQUESTS.fetch_add(1, Ordering::Relaxed);
 
     let line = std::str::from_utf8(&request[..size])
@@ -30,8 +37,12 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
     let path = line.split_whitespace().nth(1).unwrap_or("/");
 
     match path {
-        "/health" | "/healthz" =>
-            response(&mut stream, "200 OK", "application/json", r#"{"status":"ok","service":"venice-bridge-api"}"#),
+        "/health" | "/healthz" => response(
+            &mut stream,
+            "200 OK",
+            "application/json",
+            r#"{"status":"ok","service":"venice-bridge-api"}"#,
+        ),
         "/api/telemetry" => {
             let body = format!(
                 r#"{{"service":"venice-bridge-api","status":"ok","http_requests":{}}}"#,
@@ -46,7 +57,12 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
             );
             response(&mut stream, "200 OK", "text/plain; version=0.0.4", &body)
         }
-        _ => response(&mut stream, "404 Not Found", "application/json", r#"{"error":"not_found"}"#),
+        _ => response(
+            &mut stream,
+            "404 Not Found",
+            "application/json",
+            r#"{"error":"not_found"}"#,
+        ),
     }
 }
 

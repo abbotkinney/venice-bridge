@@ -238,7 +238,9 @@ impl VeniceClock for SystemClock {
         remote: HlcTimestamp,
         max_remote_ahead_ms: u64,
     ) -> Result<HlcTimestamp, VeniceClockError> {
-        Ok(self.hlc.observe_bounded(remote, Self::read_wall_ms(), max_remote_ahead_ms)?)
+        Ok(self
+            .hlc
+            .observe_bounded(remote, Self::read_wall_ms(), max_remote_ahead_ms)?)
     }
 
     fn record_peer_time(
@@ -327,7 +329,9 @@ impl SimulatedClock {
         self.wall.unix_epoch_ms = if delta_ms >= 0 {
             self.wall.unix_epoch_ms.saturating_add(delta_ms as u64)
         } else {
-            self.wall.unix_epoch_ms.saturating_sub(delta_ms.unsigned_abs())
+            self.wall
+                .unix_epoch_ms
+                .saturating_sub(delta_ms.unsigned_abs())
         };
     }
 
@@ -371,11 +375,9 @@ impl VeniceClock for SimulatedClock {
         remote: HlcTimestamp,
         max_remote_ahead_ms: u64,
     ) -> Result<HlcTimestamp, VeniceClockError> {
-        Ok(self.hlc.observe_bounded(
-            remote,
-            self.wall.unix_epoch_ms,
-            max_remote_ahead_ms,
-        )?)
+        Ok(self
+            .hlc
+            .observe_bounded(remote, self.wall.unix_epoch_ms, max_remote_ahead_ms)?)
     }
 
     fn record_peer_time(
@@ -469,11 +471,31 @@ mod tests {
     #[test]
     fn peer_offset_estimate_uses_median_and_requires_quorum() {
         let observations = vec![
-            PeerTimeObservation { peer: [1; 16], offset_ms: 100, uncertainty_ms: 5, observed_at: Duration::from_secs(4) },
-            PeerTimeObservation { peer: [2; 16], offset_ms: 110, uncertainty_ms: 7, observed_at: Duration::from_secs(4) },
-            PeerTimeObservation { peer: [3; 16], offset_ms: 105, uncertainty_ms: 4, observed_at: Duration::from_secs(4) },
+            PeerTimeObservation {
+                peer: [1; 16],
+                offset_ms: 100,
+                uncertainty_ms: 5,
+                observed_at: Duration::from_secs(4),
+            },
+            PeerTimeObservation {
+                peer: [2; 16],
+                offset_ms: 110,
+                uncertainty_ms: 7,
+                observed_at: Duration::from_secs(4),
+            },
+            PeerTimeObservation {
+                peer: [3; 16],
+                offset_ms: 105,
+                uncertainty_ms: 4,
+                observed_at: Duration::from_secs(4),
+            },
             // A bounded but dishonest outlier cannot drag the median to itself.
-            PeerTimeObservation { peer: [4; 16], offset_ms: 900, uncertainty_ms: 8, observed_at: Duration::from_secs(4) },
+            PeerTimeObservation {
+                peer: [4; 16],
+                offset_ms: 900,
+                uncertainty_ms: 8,
+                observed_at: Duration::from_secs(4),
+            },
         ];
         let estimate = estimate_peer_offset(
             observations.clone(),
@@ -481,7 +503,8 @@ mod tests {
             Duration::from_secs(2),
             10,
             3,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(estimate.median_offset_ms, 107);
         assert_eq!(estimate.supporting_peers, 4);
         assert!(estimate.uncertainty_ms >= 793);
@@ -491,17 +514,43 @@ mod tests {
             Duration::from_secs(2),
             10,
             5,
-        ).is_none());
+        )
+        .is_none());
     }
 
     #[test]
     fn peer_offset_estimate_excludes_stale_future_and_uncertain_samples() {
         let samples = vec![
-            PeerTimeObservation { peer: [1; 16], offset_ms: 10, uncertainty_ms: 2, observed_at: Duration::from_secs(9) },
-            PeerTimeObservation { peer: [2; 16], offset_ms: 11, uncertainty_ms: 2, observed_at: Duration::from_secs(9) },
-            PeerTimeObservation { peer: [3; 16], offset_ms: 12, uncertainty_ms: 2, observed_at: Duration::from_secs(1) },
-            PeerTimeObservation { peer: [4; 16], offset_ms: 13, uncertainty_ms: 99, observed_at: Duration::from_secs(9) },
-            PeerTimeObservation { peer: [5; 16], offset_ms: 14, uncertainty_ms: 2, observed_at: Duration::from_secs(11) },
+            PeerTimeObservation {
+                peer: [1; 16],
+                offset_ms: 10,
+                uncertainty_ms: 2,
+                observed_at: Duration::from_secs(9),
+            },
+            PeerTimeObservation {
+                peer: [2; 16],
+                offset_ms: 11,
+                uncertainty_ms: 2,
+                observed_at: Duration::from_secs(9),
+            },
+            PeerTimeObservation {
+                peer: [3; 16],
+                offset_ms: 12,
+                uncertainty_ms: 2,
+                observed_at: Duration::from_secs(1),
+            },
+            PeerTimeObservation {
+                peer: [4; 16],
+                offset_ms: 13,
+                uncertainty_ms: 99,
+                observed_at: Duration::from_secs(9),
+            },
+            PeerTimeObservation {
+                peer: [5; 16],
+                offset_ms: 14,
+                uncertainty_ms: 2,
+                observed_at: Duration::from_secs(11),
+            },
         ];
         let estimate = estimate_peer_offset(
             samples,
@@ -509,7 +558,8 @@ mod tests {
             Duration::from_secs(2),
             10,
             2,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(estimate.median_offset_ms, 10);
         assert_eq!(estimate.supporting_peers, 2);
     }

@@ -8,7 +8,7 @@
 //! approximately 96-bit generic collision strength). This is a compact
 //! commitment, not a full 256-bit digest.
 
-use crate::{Enrollment, Hash32, MembershipError, MembershipRegistry, NodeId, PrudencePost};
+use crate::{Enrollment, Hash32, MembershipRegistry, NodeId, PrudencePost};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,14 +41,22 @@ impl fmt::Display for CheckpointError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedVersion(v) => write!(f, "unsupported checkpoint version {v}"),
-            Self::InvalidLength => write!(f, "checkpoint must be exactly {CHECKPOINT_WIRE_LEN} bytes"),
+            Self::InvalidLength => {
+                write!(f, "checkpoint must be exactly {CHECKPOINT_WIRE_LEN} bytes")
+            }
             Self::InvalidSignature => write!(f, "checkpoint signature is invalid"),
-            Self::StaleEpoch { current, proposed } => write!(f, "checkpoint epoch {proposed} is not newer than {current}"),
+            Self::StaleEpoch { current, proposed } => {
+                write!(f, "checkpoint epoch {proposed} is not newer than {current}")
+            }
             Self::TooManyMembers => write!(f, "trusted set exceeds the wire count limit"),
             Self::DuplicateMember(_) => write!(f, "trusted set contains a duplicate NodeId"),
             Self::InvalidEnrollment(_) => write!(f, "trusted set contains an invalid enrollment"),
-            Self::MemberNotEnrolled(_) => write!(f, "trusted set includes a node not enrolled locally"),
-            Self::MemberKeyMismatch(_) => write!(f, "trusted set public key differs from local enrollment"),
+            Self::MemberNotEnrolled(_) => {
+                write!(f, "trusted set includes a node not enrolled locally")
+            }
+            Self::MemberKeyMismatch(_) => {
+                write!(f, "trusted set public key differs from local enrollment")
+            }
             Self::TrustedRootMismatch => write!(f, "trusted set does not match the signed root"),
             Self::LedgerRootMismatch => write!(f, "admitted ledger does not match the signed root"),
         }
@@ -151,7 +159,9 @@ pub fn compute_trusted_set_root(members: &[Enrollment]) -> Result<CompactRoot, C
     }
     let mut sorted = BTreeMap::<NodeId, [u8; 32]>::new();
     for member in members {
-        member.validate().map_err(|_| CheckpointError::InvalidEnrollment(member.node_id))?;
+        member
+            .validate()
+            .map_err(|_| CheckpointError::InvalidEnrollment(member.node_id))?;
         if sorted.insert(member.node_id, member.public_key).is_some() {
             return Err(CheckpointError::DuplicateMember(member.node_id));
         }
@@ -245,7 +255,10 @@ mod tests {
 
     fn enrollment(seed: u8) -> (Enrollment, SigningKey) {
         let key = SigningKey::from_bytes(&[seed; 32]);
-        (Enrollment::from_public_key(key.verifying_key().to_bytes()), key)
+        (
+            Enrollment::from_public_key(key.verifying_key().to_bytes()),
+            key,
+        )
     }
 
     #[test]
@@ -278,7 +291,9 @@ mod tests {
             trusted_set_root: compute_trusted_set_root(&[a]).unwrap(),
         };
         let checkpoint = QuorumCheckpoint::sign(proposal, &group_key);
-        registry.apply_checkpoint(&checkpoint, &group_key.verifying_key(), &[a], &[]).unwrap();
+        registry
+            .apply_checkpoint(&checkpoint, &group_key.verifying_key(), &[a], &[])
+            .unwrap();
         assert_eq!(registry.checkpoint_epoch(), 1);
         assert!(registry.is_trusted(&a.node_id));
         assert!(!registry.is_trusted(&b.node_id));

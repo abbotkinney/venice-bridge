@@ -5,7 +5,10 @@
 use crate::store::Store;
 use crate::transport::{Transport, TransportError};
 use crate::types::{has_dst, keep_for, stores};
-pub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE, T_BOARD};
+#[allow(unused_imports)]
+pub(crate) use crate::types::{
+    T_ACK, T_BOARD, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE,
+};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,7 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) const VER: u8 = 2;
 pub(crate) const SIG_LEN: usize = 64;
 pub(crate) const FLAG_SIGNED: u8 = 0x01; // reserved: a 64-byte signature follows the payload
-pub(crate) const FLAG_NAMED: u8 = 0x02; // the payload starts with the sender's name and a NUL
+#[allow(dead_code)]
+pub(crate) const FLAG_NAMED: u8 = 0x02; // reserved wire flag: sender name plus NUL
 pub(crate) const TTL: u8 = 64; // hop limit; hops travelled = TTL - ttl
 pub(crate) const ID_MASK: u64 = (1 << 56) - 1; // ids are 56 bits: sender (32) + counter (24)
 const HDR_BROADCAST: usize = 9;
@@ -23,7 +27,7 @@ const SEEN_CAP: usize = 20_000;
 const INV_MAX: usize = 100; // ids advertised per connect
 const REQ_MAX: usize = 50; // frames sent per REQ
 const REQ_BYTES: usize = 64 * 1024; // byte budget per REQ (voice notes are big)
-// ---------------------------------------------------------------- helpers
+                                    // ---------------------------------------------------------------- helpers
 
 pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
@@ -52,6 +56,7 @@ pub(crate) fn rand_u64() -> u64 {
 ///   9  dst (4)              only for directed types (MSG, ACK, VNOTE)
 ///   .. payload              (its length is whatever is left; the link frames each message)
 ///   .. 64-byte signature    only if FLAG_SIGNED is set
+#[allow(dead_code)]
 pub(crate) struct Parsed<'a> {
     pub ftype: u8,
     pub flags: u8,
@@ -68,14 +73,22 @@ pub(crate) fn parse(f: &[u8]) -> Option<Parsed<'_>> {
     }
     let ftype = (f[0] >> 2) & 0x0F;
     let flags = f[0] & 0x03;
-    let hdr = if has_dst(ftype) { HDR_DIRECTED } else { HDR_BROADCAST };
+    let hdr = if has_dst(ftype) {
+        HDR_DIRECTED
+    } else {
+        HDR_BROADCAST
+    };
     let sig = if flags & FLAG_SIGNED != 0 { SIG_LEN } else { 0 };
     if f.len() < hdr + sig {
         return None;
     }
     let src = u32::from_be_bytes(f[2..6].try_into().unwrap());
     let counter = ((f[6] as u64) << 16) | ((f[7] as u64) << 8) | f[8] as u64;
-    let dst = if has_dst(ftype) { u32::from_be_bytes(f[9..13].try_into().unwrap()) } else { 0 };
+    let dst = if has_dst(ftype) {
+        u32::from_be_bytes(f[9..13].try_into().unwrap())
+    } else {
+        0
+    };
     Some(Parsed {
         ftype,
         flags,
@@ -131,7 +144,7 @@ pub struct Mesh {
     peers: HashSet<u64>,
     seen: HashSet<u64>,
     seen_order: VecDeque<u64>,
-    events: VecDeque<Vec<u8>>,    // what the platform layer must do (send a frame, ...)
+    events: VecDeque<Vec<u8>>, // what the platform layer must do (send a frame, ...)
     delivered: VecDeque<Vec<u8>>, // new frames for the app layer
     store: Store,
     transport_peers: HashSet<u64>,
@@ -218,20 +231,13 @@ impl Mesh {
     ) -> Result<usize, TransportError> {
         let current: HashSet<u64> = transport.peers().into_iter().collect();
 
-        let departed: Vec<u64> = self
-            .transport_peers
-            .difference(&current)
-            .copied()
-            .collect();
+        let departed: Vec<u64> = self.transport_peers.difference(&current).copied().collect();
         for peer in departed {
             self.peer_down(peer);
             self.transport_peers.remove(&peer);
         }
 
-        let arrived: Vec<u64> = current
-            .difference(&self.transport_peers)
-            .copied()
-            .collect();
+        let arrived: Vec<u64> = current.difference(&self.transport_peers).copied().collect();
         for peer in arrived {
             if !self.peers.contains(&peer) {
                 self.peer_up(peer);
@@ -248,9 +254,8 @@ impl Mesh {
                 if event.len() < 10 || event[0] != 1 {
                     continue;
                 }
-                let peer = u64::from_be_bytes(
-                    event[1..9].try_into().expect("fixed-width event peer"),
-                );
+                let peer =
+                    u64::from_be_bytes(event[1..9].try_into().expect("fixed-width event peer"));
                 let frame = &event[9..];
                 if frame.len() > transport.max_frame_len() {
                     return Err(TransportError::FrameTooLarge {
@@ -322,7 +327,8 @@ impl Mesh {
             }
         }
         if !want.is_empty() {
-            self.events.push_back(send_event(from, &control(T_REQ, &want)));
+            self.events
+                .push_back(send_event(from, &control(T_REQ, &want)));
         }
     }
 

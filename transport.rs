@@ -15,7 +15,14 @@ use std::fmt;
 pub type PeerId = u64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TransportKind { LocalDatagram, Memory, WireGuard, LoRa, Tor, Other }
+pub enum TransportKind {
+    LocalDatagram,
+    Memory,
+    WireGuard,
+    LoRa,
+    Tor,
+    Other,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedFrame {
@@ -35,7 +42,9 @@ pub enum TransportError {
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::FrameTooLarge { actual, maximum } => write!(f, "frame too large: {actual} > {maximum}"),
+            Self::FrameTooLarge { actual, maximum } => {
+                write!(f, "frame too large: {actual} > {maximum}")
+            }
             Self::PeerUnavailable(peer) => write!(f, "peer {peer} unavailable"),
             Self::WouldBlock => write!(f, "transport would block"),
             Self::Closed => write!(f, "transport closed"),
@@ -61,7 +70,10 @@ pub trait Transport {
 
 pub fn validate_frame_len(frame_len: usize, maximum: usize) -> Result<(), TransportError> {
     if frame_len > maximum {
-        return Err(TransportError::FrameTooLarge { actual: frame_len, maximum });
+        return Err(TransportError::FrameTooLarge {
+            actual: frame_len,
+            maximum,
+        });
     }
     Ok(())
 }
@@ -70,10 +82,17 @@ pub fn validate_frame_len(frame_len: usize, maximum: usize) -> Result<(), Transp
 mod tests {
     use super::*;
     #[test]
-    fn accepts_frame_at_limit() { assert_eq!(validate_frame_len(128, 128), Ok(())); }
+    fn accepts_frame_at_limit() {
+        assert_eq!(validate_frame_len(128, 128), Ok(()));
+    }
     #[test]
     fn rejects_frame_over_limit() {
-        assert_eq!(validate_frame_len(129, 128),
-            Err(TransportError::FrameTooLarge { actual: 129, maximum: 128 }));
+        assert_eq!(
+            validate_frame_len(129, 128),
+            Err(TransportError::FrameTooLarge {
+                actual: 129,
+                maximum: 128
+            })
+        );
     }
 }

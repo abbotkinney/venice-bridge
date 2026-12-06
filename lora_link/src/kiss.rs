@@ -111,10 +111,15 @@ impl Addr {
             None => (up.as_str(), 0),
         };
         let ok = (1..=6).contains(&call.len())
-            && call.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            && call
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
             && ssid <= 15;
         if ok {
-            Ok(Addr { call: call.to_string(), ssid })
+            Ok(Addr {
+                call: call.to_string(),
+                ssid,
+            })
         } else {
             Err(KissError::BadAddress)
         }
@@ -124,7 +129,11 @@ impl Addr {
     /// "APRS" and digipeater names such as "WIDE1-1" use `parse`; people use this.
     pub fn parse_station(s: &str) -> Result<Addr, KissError> {
         let a = Addr::parse(s)?;
-        if a.call.bytes().any(|b| b.is_ascii_digit()) { Ok(a) } else { Err(KissError::BadAddress) }
+        if a.call.bytes().any(|b| b.is_ascii_digit()) {
+            Ok(a)
+        } else {
+            Err(KissError::BadAddress)
+        }
     }
 
     pub fn text(&self) -> String {
@@ -143,7 +152,12 @@ impl Addr {
     }
 
     fn decode(b: &[u8]) -> Result<(Addr, bool), KissError> {
-        let call: String = b[..6].iter().map(|x| (x >> 1) as char).collect::<String>().trim_end().to_string();
+        let call: String = b[..6]
+            .iter()
+            .map(|x| (x >> 1) as char)
+            .collect::<String>()
+            .trim_end()
+            .to_string();
         let ssid = (b[6] >> 1) & 0x0F;
         let last = b[6] & 1 == 1;
         let a = Addr::parse(&format!("{}-{}", call, ssid))?;
@@ -198,7 +212,12 @@ pub fn decode_ui(b: &[u8]) -> Result<Ui, KissError> {
     }
     let dest = addrs.remove(0);
     let src = addrs.remove(0);
-    Ok(Ui { dest, src, path: addrs, info: b[i + 2..].to_vec() })
+    Ok(Ui {
+        dest,
+        src,
+        path: addrs,
+        info: b[i + 2..].to_vec(),
+    })
 }
 
 // ---------------------------------------------------------------- APRS
@@ -207,15 +226,26 @@ pub const MAX_APRS_TEXT: usize = 67;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Aprs {
-    Message { to: String, text: String, id: Option<String> },
-    Ack { to: String, id: String },
+    Message {
+        to: String,
+        text: String,
+        id: Option<String>,
+    },
+    Ack {
+        to: String,
+        id: String,
+    },
     Other,
 }
 
 /// Build the info field of an APRS message: `:ADDRESSEE :text{id`.
 pub fn aprs_message(to: &str, text: &str, id: Option<&str>) -> Result<Vec<u8>, KissError> {
     let to = Addr::parse_station(to)?.text();
-    if text.len() > MAX_APRS_TEXT || text.bytes().any(|b| matches!(b, b'|' | b'~' | b'{' | b'\r' | b'\n') || b > 126 || b < 32) {
+    if text.len() > MAX_APRS_TEXT
+        || text
+            .bytes()
+            .any(|b| matches!(b, b'|' | b'~' | b'{' | b'\r' | b'\n') || !(32..=126).contains(&b))
+    {
         return Err(KissError::TooLong);
     }
     let mut s = format!(":{:<9}:{}", to, text);
@@ -245,11 +275,22 @@ pub fn parse_aprs(info: &[u8]) -> Aprs {
     let to = s[1..10].trim_end().to_string();
     let body = &s[11..];
     if let Some(id) = body.strip_prefix("ack") {
-        return Aprs::Ack { to, id: id.to_string() };
+        return Aprs::Ack {
+            to,
+            id: id.to_string(),
+        };
     }
     match body.rsplit_once('{') {
-        Some((t, id)) => Aprs::Message { to, text: t.to_string(), id: Some(id.to_string()) },
-        None => Aprs::Message { to, text: body.to_string(), id: None },
+        Some((t, id)) => Aprs::Message {
+            to,
+            text: t.to_string(),
+            id: Some(id.to_string()),
+        },
+        None => Aprs::Message {
+            to,
+            text: body.to_string(),
+            id: None,
+        },
     }
 }
 
@@ -264,7 +305,10 @@ pub fn message_frame(
     let ui = Ui {
         dest: Addr::parse(TOCALL)?,
         src: Addr::parse_station(from)?,
-        path: path.iter().map(|p| Addr::parse(p)).collect::<Result<_, _>>()?,
+        path: path
+            .iter()
+            .map(|p| Addr::parse(p))
+            .collect::<Result<_, _>>()?,
         info: aprs_message(to, text, id)?,
     };
     Ok(frame(&encode_ui(&ui)?))
@@ -311,7 +355,13 @@ mod tests {
 
     #[test]
     fn addresses() {
-        assert_eq!(Addr::parse("kj6abc-9").unwrap(), Addr { call: "KJ6ABC".into(), ssid: 9 });
+        assert_eq!(
+            Addr::parse("kj6abc-9").unwrap(),
+            Addr {
+                call: "KJ6ABC".into(),
+                ssid: 9
+            }
+        );
         assert_eq!(Addr::parse("WIDE1-1").unwrap().text(), "WIDE1-1");
         assert!(Addr::parse("KJ6ABC-16").is_err());
         assert!(Addr::parse("ABCDEFG1").is_err());
@@ -341,7 +391,10 @@ mod tests {
         let ui = Ui {
             dest: Addr::parse(TOCALL).unwrap(),
             src: Addr::parse("KJ6ABC").unwrap(),
-            path: vec![Addr::parse("WIDE1-1").unwrap(), Addr::parse("WIDE2-1").unwrap()],
+            path: vec![
+                Addr::parse("WIDE1-1").unwrap(),
+                Addr::parse("WIDE2-1").unwrap(),
+            ],
             info: b"test".to_vec(),
         };
         assert_eq!(decode_ui(&encode_ui(&ui).unwrap()).unwrap(), ui);
@@ -350,7 +403,12 @@ mod tests {
     #[test]
     fn ui_rejects_junk() {
         assert_eq!(decode_ui(&[1, 2, 3]), Err(KissError::Malformed));
-        let ui = Ui { dest: Addr::parse("APRS").unwrap(), src: Addr::parse("KJ6ABC").unwrap(), path: vec![], info: vec![] };
+        let ui = Ui {
+            dest: Addr::parse("APRS").unwrap(),
+            src: Addr::parse("KJ6ABC").unwrap(),
+            path: vec![],
+            info: vec![],
+        };
         let mut b = encode_ui(&ui).unwrap();
         let n = b.len();
         b[n - 2] = 0x13; // not a UI control field
@@ -363,11 +421,21 @@ mod tests {
         assert_eq!(m, b":N0CALL   :net at 1900{42".to_vec());
         assert_eq!(
             parse_aprs(&m),
-            Aprs::Message { to: "N0CALL".into(), text: "net at 1900".into(), id: Some("42".into()) }
+            Aprs::Message {
+                to: "N0CALL".into(),
+                text: "net at 1900".into(),
+                id: Some("42".into())
+            }
         );
         let a = aprs_ack("KJ6ABC", "42").unwrap();
         assert_eq!(a, b":KJ6ABC   :ack42".to_vec());
-        assert_eq!(parse_aprs(&a), Aprs::Ack { to: "KJ6ABC".into(), id: "42".into() });
+        assert_eq!(
+            parse_aprs(&a),
+            Aprs::Ack {
+                to: "KJ6ABC".into(),
+                id: "42".into()
+            }
+        );
         assert_eq!(parse_aprs(b"!3358.00N/11828.00W>"), Aprs::Other); // a position report
     }
 
@@ -390,7 +458,11 @@ mod tests {
         assert_eq!(ui.path[0].text(), "WIDE1-1");
         assert_eq!(
             parse_aprs(&ui.info),
-            Aprs::Message { to: "N0CALL-7".into(), text: "hi".into(), id: Some("1".into()) }
+            Aprs::Message {
+                to: "N0CALL-7".into(),
+                text: "hi".into(),
+                id: Some("1".into())
+            }
         );
     }
 
@@ -398,6 +470,9 @@ mod tests {
     fn bluetooth_chunks() {
         let data = vec![7u8; 50];
         let c = chunks(&data, 23); // default BLE MTU: 20 usable bytes
-        assert_eq!(c.iter().map(|x| x.len()).collect::<Vec<_>>(), vec![20, 20, 10]);
+        assert_eq!(
+            c.iter().map(|x| x.len()).collect::<Vec<_>>(),
+            vec![20, 20, 10]
+        );
     }
 }

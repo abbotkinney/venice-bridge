@@ -12,10 +12,10 @@
 use crate::clock::{VeniceClock, VeniceClockError};
 use crate::ledger_policy::{self, LedgerEventKind, LedgerPolicyDecision};
 use crate::{
-    node_id_from_ed25519_public_key, ActionKind, ActionResult, AppendError, AuthorLog,
-    EvidenceError, EvidenceReceipt, EvidenceStore, Hash32, MembershipError, MembershipRegistry,
-    NodeId, PointLedger, PrudencePost, SignedPost, VerifiedPrudenceAction,
-    verify_action_for_points, DEFAULT_MAX_REMOTE_AHEAD_MS,
+    node_id_from_ed25519_public_key, verify_action_for_points, ActionKind, ActionResult,
+    AppendError, AuthorLog, EvidenceError, EvidenceReceipt, EvidenceStore, Hash32, MembershipError,
+    MembershipRegistry, NodeId, PointLedger, PrudencePost, SignedPost, VerifiedPrudenceAction,
+    DEFAULT_MAX_REMOTE_AHEAD_MS,
 };
 use ed25519_dalek::SigningKey;
 use std::collections::BTreeMap;
@@ -40,16 +40,24 @@ impl std::fmt::Display for PrudenceEngineError {
 impl std::error::Error for PrudenceEngineError {}
 
 impl From<MembershipError> for PrudenceEngineError {
-    fn from(value: MembershipError) -> Self { Self::Membership(value) }
+    fn from(value: MembershipError) -> Self {
+        Self::Membership(value)
+    }
 }
 impl From<EvidenceError> for PrudenceEngineError {
-    fn from(value: EvidenceError) -> Self { Self::Evidence(value) }
+    fn from(value: EvidenceError) -> Self {
+        Self::Evidence(value)
+    }
 }
 impl From<AppendError> for PrudenceEngineError {
-    fn from(value: AppendError) -> Self { Self::Append(value) }
+    fn from(value: AppendError) -> Self {
+        Self::Append(value)
+    }
 }
 impl From<VeniceClockError> for PrudenceEngineError {
-    fn from(value: VeniceClockError) -> Self { Self::Clock(value) }
+    fn from(value: VeniceClockError) -> Self {
+        Self::Clock(value)
+    }
 }
 
 /// Result of recording a local action.
@@ -85,11 +93,21 @@ impl<C: VeniceClock> PrudenceEngine<C> {
         }
     }
 
-    pub fn clock(&self) -> &C { &self.clock }
-    pub fn clock_mut(&mut self) -> &mut C { &mut self.clock }
-    pub fn membership(&self) -> &MembershipRegistry { &self.membership }
-    pub fn evidence(&self) -> &EvidenceStore { &self.evidence }
-    pub fn points(&self) -> &PointLedger { &self.points }
+    pub fn clock(&self) -> &C {
+        &self.clock
+    }
+    pub fn clock_mut(&mut self) -> &mut C {
+        &mut self.clock
+    }
+    pub fn membership(&self) -> &MembershipRegistry {
+        &self.membership
+    }
+    pub fn evidence(&self) -> &EvidenceStore {
+        &self.evidence
+    }
+    pub fn points(&self) -> &PointLedger {
+        &self.points
+    }
     pub fn author_log(&self, author: &NodeId) -> Option<&AuthorLog> {
         self.author_logs.get(author)
     }
@@ -104,7 +122,10 @@ impl<C: VeniceClock> PrudenceEngine<C> {
 
     /// Verify an evidence receipt against the canonical membership registry
     /// before admitting it to the canonical evidence store.
-    pub fn ingest_receipt(&mut self, receipt: EvidenceReceipt) -> Result<Hash32, PrudenceEngineError> {
+    pub fn ingest_receipt(
+        &mut self,
+        receipt: EvidenceReceipt,
+    ) -> Result<Hash32, PrudenceEngineError> {
         receipt.verify(&self.membership)?;
         Ok(self.evidence.insert(receipt))
     }
@@ -134,7 +155,7 @@ impl<C: VeniceClock> PrudenceEngine<C> {
         };
         let public_key = signing_key.verifying_key().to_bytes();
         let author = node_id_from_ed25519_public_key(&public_key);
-        let enrollment = self.membership.get(&author).ok_or_else(|| {
+        let enrollment = self.membership.get(&author).ok_or({
             PrudenceEngineError::Membership(MembershipError::NotEnrolled { node_id: author })
         })?;
         if enrollment.public_key != public_key {
@@ -143,7 +164,10 @@ impl<C: VeniceClock> PrudenceEngine<C> {
 
         let hlc = self.clock.tick()?;
         let wall_now_ms = self.clock.wall_now_ms();
-        let log = self.author_logs.entry(author).or_insert_with(|| AuthorLog::new(author));
+        let log = self
+            .author_logs
+            .entry(author)
+            .or_insert_with(|| AuthorLog::new(author));
         let post = PrudencePost {
             version: 1,
             author,
@@ -163,12 +187,18 @@ impl<C: VeniceClock> PrudenceEngine<C> {
         // Validate successful claims before mutating the author chain. Failed,
         // rejected, or conflicting outcomes remain auditable but earn no points.
         let verified: Option<VerifiedPrudenceAction> = if result == ActionResult::Success {
-            Some(verify_action_for_points(&signed_post, &self.membership, &self.evidence)?)
+            Some(verify_action_for_points(
+                &signed_post,
+                &self.membership,
+                &self.evidence,
+            )?)
         } else {
             None
         };
         let post_id = log.append_at(post, wall_now_ms, DEFAULT_MAX_REMOTE_AHEAD_MS)?;
-        let award = verified.as_ref().map_or(0, |v| self.points.award_verified(v));
+        let award = verified
+            .as_ref()
+            .map_or(0, |v| self.points.award_verified(v));
         self.signed_posts.insert(post_id, signed_post.clone());
         Ok(RecordedAction { signed_post, award })
     }
@@ -187,15 +217,18 @@ impl<C: VeniceClock> PrudenceEngine<C> {
         let wall_now_ms = self.clock.wall_now_ms();
         let limit = wall_now_ms.saturating_add(max_remote_ahead_ms);
         if post.hlc.physical_ms > limit {
-            return Err(PrudenceEngineError::Clock(
-                VeniceClockError::Hlc(crate::ClockError::RemoteTooFarAhead {
+            return Err(PrudenceEngineError::Clock(VeniceClockError::Hlc(
+                crate::ClockError::RemoteTooFarAhead {
                     remote: post.hlc.physical_ms,
                     limit,
-                }),
-            ));
+                },
+            )));
         }
 
-        let log = self.author_logs.entry(post.author).or_insert_with(|| AuthorLog::new(post.author));
+        let log = self
+            .author_logs
+            .entry(post.author)
+            .or_insert_with(|| AuthorLog::new(post.author));
         let post_id = log.append_at(post.clone(), wall_now_ms, max_remote_ahead_ms)?;
         self.clock.observe_hlc(post.hlc, max_remote_ahead_ms)?;
         let award = if post.result == ActionResult::Success {
@@ -230,8 +263,16 @@ mod tests {
         let author = node_id_from_ed25519_public_key(&author_key.verifying_key().to_bytes());
         let witness = node_id_from_ed25519_public_key(&witness_key.verifying_key().to_bytes());
         let mut registry = MembershipRegistry::default();
-        registry.enroll(crate::Enrollment::from_public_key(author_key.verifying_key().to_bytes())).unwrap();
-        registry.enroll(crate::Enrollment::from_public_key(witness_key.verifying_key().to_bytes())).unwrap();
+        registry
+            .enroll(crate::Enrollment::from_public_key(
+                author_key.verifying_key().to_bytes(),
+            ))
+            .unwrap();
+        registry
+            .enroll(crate::Enrollment::from_public_key(
+                witness_key.verifying_key().to_bytes(),
+            ))
+            .unwrap();
         registry.mark_trusted(witness).unwrap();
         (registry, author_key, witness_key, author, witness)
     }
@@ -242,20 +283,33 @@ mod tests {
         let mut engine = PrudenceEngine::new(SimulatedClock::new(10_000), registry);
         let subject = [9; 32];
         let receipt = EvidenceReceipt::sign(
-            witness, author, subject, ActionKind::CustodyPersisted,
-            ActionResult::Success, [8; 32], &witness_key,
+            witness,
+            author,
+            subject,
+            ActionKind::CustodyPersisted,
+            ActionResult::Success,
+            [8; 32],
+            &witness_key,
         );
         let receipt_id = engine.ingest_receipt(receipt).unwrap();
 
-        let recorded = engine.record_local_action(
-            LedgerEventKind::CustodyReceipt, &author_key, subject,
-            vec![receipt_id], ActionResult::Success,
-        ).unwrap();
+        let recorded = engine
+            .record_local_action(
+                LedgerEventKind::CustodyReceipt,
+                &author_key,
+                subject,
+                vec![receipt_id],
+                ActionResult::Success,
+            )
+            .unwrap();
 
         assert_eq!(recorded.award, 1);
         assert_eq!(engine.current_points(&author), 1);
         assert_eq!(engine.author_log(&author).unwrap().posts().len(), 1);
-        assert_eq!(engine.signed_post(&recorded.signed_post.post.post_id()), Some(&recorded.signed_post));
+        assert_eq!(
+            engine.signed_post(&recorded.signed_post.post.post_id()),
+            Some(&recorded.signed_post)
+        );
     }
 
     #[test]
@@ -264,7 +318,10 @@ mod tests {
         let mut engine = PrudenceEngine::new(SimulatedClock::new(10_000), registry);
         assert_eq!(
             engine.record_local_action(
-                LedgerEventKind::BoardPost, &author_key, [1; 32], vec![],
+                LedgerEventKind::BoardPost,
+                &author_key,
+                [1; 32],
+                vec![],
                 ActionResult::Success,
             ),
             Err(PrudenceEngineError::PolicyDenied),
@@ -277,10 +334,15 @@ mod tests {
     fn failed_action_is_auditable_but_does_not_award_points() {
         let (registry, author_key, _, author, _) = membership();
         let mut engine = PrudenceEngine::new(SimulatedClock::new(10_000), registry);
-        let recorded = engine.record_local_action(
-            LedgerEventKind::CustodyReceipt, &author_key, [4; 32], vec![],
-            ActionResult::FailedAndReported,
-        ).unwrap();
+        let recorded = engine
+            .record_local_action(
+                LedgerEventKind::CustodyReceipt,
+                &author_key,
+                [4; 32],
+                vec![],
+                ActionResult::FailedAndReported,
+            )
+            .unwrap();
         assert_eq!(recorded.award, 0);
         assert_eq!(engine.author_log(&author).unwrap().posts().len(), 1);
         assert_eq!(engine.current_points(&author), 0);

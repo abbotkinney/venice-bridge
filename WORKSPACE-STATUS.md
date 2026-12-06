@@ -2,11 +2,13 @@
 
 ## Current workspace
 
+- Active branch: `migration/ftw-compatibility-1.0`, based on `rebuild/venice-workspace-1.0`.
 - Root Cargo package is `venice-rust-bus`; its existing root-level `lib.rs` and `main.rs` are explicit Cargo targets.
 - `lora_link/src` is registered as a workspace crate.
 - Workspace resolver 2 is enabled.
-- Source files have not been reorganized into new crate boundaries.
-- The rebuild work is isolated to `rebuild/venice-workspace-1.0`; `main` and production deployments are untouched.
+- The FTW Ring / FTW Neighborhood baseline is isolated under `ftw/` and is not wired into the Rust build.
+- Duplicate non-canonical artifacts were moved to `review/legacy/`; they remain available for review but are not compiled.
+- `main` and production deployments are untouched.
 
 ## Security hardening applied
 
@@ -20,39 +22,45 @@ The environment variable is an interim runtime injection mechanism, not a comple
 
 ## CI behavior
 
-The Rust workflow now:
+The Rust workflow runs for both `rebuild/venice-workspace-1.0` and `migration/ftw-compatibility-1.0`. It:
 
-1. Downloads the branch source archive (avoids the repository's Git checkout object-format issue).
-2. Validates Cargo workspace metadata.
-3. Runs `cargo fmt --all` and then checks formatting.
-4. Regenerates the workspace lockfile from manifests.
-5. Runs `cargo check --locked --workspace --all-targets`.
-6. Runs `cargo test --locked --workspace --all-targets`.
-7. Uploads the resolved `Cargo.lock` as a short-lived workflow artifact.
+1. Checks out the triggering commit.
+2. Verifies formatting with `cargo fmt --all -- --check`.
+3. Runs `cargo check --locked --workspace --all-targets`.
+4. Runs `cargo test --locked --workspace --all-targets`.
+5. Runs strict Clippy with `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`.
 
-Formatting and lockfile generation currently occur in the CI source copy. They are not automatically committed to this branch. The generated lockfile must be reviewed and committed after a successful run.
+`Cargo.lock` is committed on this migration branch, so CI uses the reviewed lockfile rather than regenerating it.
 
 ## Verification status
 
-The earlier baseline run reported a successful workspace compile and 96 passing tests. That result predates the security changes above and does not verify the current commit.
+The migration branch has passed locally:
 
-The security changes and revised workflow require a fresh Actions run. No new post-change compile/test result has been confirmed yet.
+- `cargo fmt --all -- --check`
+- `cargo check --locked --workspace --all-targets`
+- `cargo test --locked --workspace --all-targets` — 187 tests passed.
+- `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
+
+## FTW compatibility boundary
+
+The `ftw/` directory preserves the original Kotlin/Android implementation as a migration reference, including packet encryption and signatures, durable packet storage, relay custody, HTTPS/WSS transport, durable acknowledgements, network authorization, Wi-Fi Aware, scheduling, monitoring, batching, and related tests/documentation. It is intentionally isolated from the active Rust crate until each integration gate in `ftw/COMPATIBILITY.md` is reviewed.
+
+The active Rust transport is not yet an FTW-compatible replacement for encryption, custody, durable ACKs, or approved-network gating. HoneyBadger, Oracle governance, and the FROST draft also remain unimplemented or architectural/reserved in the active Rust workspace.
 
 ## Remaining engineering work
 
-1. Retrieve the fresh workflow run and inspect every job step.
-2. Review and commit the regenerated lockfile.
-3. Review the formatted Rust source output and commit formatting changes.
-4. Add tests for missing/invalid environment key parsing and malformed datagram lengths; beacon authentication, wrong magic/version, expiry, and short-key checks are now covered in `main.rs`.
-5. Reconcile the different root ledger implementations (`lib.rs` and `lib (1).rs`) before selecting a canonical ledger crate.
-6. Map root-level modules and imports before defining additional crate boundaries.
-7. Integrate Spectrum Manager only after its implementation path and dependencies are verified.
+1. Decide whether to port FTW invariants into Rust modules or keep the Kotlin baseline as the Android implementation.
+2. Add a reviewed dependency and module boundary before activating the FROST draft.
+3. Design and implement HoneyBadger and Oracle governance rather than treating their names as placeholders.
+4. Define the Rust-to-Android interoperability protocol, including encrypted payloads, custody, durable ACKs, and approved-network admission.
+5. Add cross-language compatibility vectors before any production integration.
+6. Run CI on GitHub after the branch is pushed and inspect the full Actions result.
 
 ## Workspace commands
 
 ```sh
-cargo metadata --no-deps --format-version 1
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
 cargo test --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 ```

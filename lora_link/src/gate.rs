@@ -84,7 +84,16 @@ impl Gate {
     pub fn new(sf: u8, duty: f64, shares: [f64; 4], burst_ms: u64, now_ms: u64) -> Gate {
         let rate = shares.map(|s| s * duty);
         let cap = rate.map(|r| r * burst_ms as f64);
-        Gate { sf, overhead: MESH_OVERHEAD, bw_hz: 125_000, tokens: cap, cap, rate, last_ms: now_ms, max_airtime_ms: None }
+        Gate {
+            sf,
+            overhead: MESH_OVERHEAD,
+            bw_hz: 125_000,
+            tokens: cap,
+            cap,
+            rate,
+            last_ms: now_ms,
+            max_airtime_ms: None,
+        }
     }
 
     /// Defaults: `DEFAULT_SHARES` (SOS 30%, ACK 10%, status 10%, chat 50%) of a 1% band
@@ -128,7 +137,7 @@ impl Gate {
     pub fn try_send(&mut self, now_ms: u64, class: Class, payload_len: usize) -> bool {
         self.refill(now_ms);
         let cost = airtime_ms_bw(payload_len + self.overhead, self.sf, self.bw_hz);
-        if self.max_airtime_ms.map_or(false, |m| cost > m) {
+        if self.max_airtime_ms.is_some_and(|m| cost > m) {
             return false; // would break the dwell limit whatever the budget says
         }
         let i = class as usize;
@@ -239,7 +248,7 @@ mod tests {
             chat += 1;
             assert!(chat < 100);
         }
-        assert!(chat >= 5 && chat <= 20, "chat sent {chat}");
+        assert!((5..=20).contains(&chat), "chat sent {chat}");
         assert!(g.try_send(0, Class::Sos, 10)); // SOS is unaffected
     }
 
@@ -252,7 +261,10 @@ mod tests {
             sos += 1;
             assert!(sos < 1000);
         }
-        assert!(sos >= 10, "only {sos} SOS beacons after chat used its whole share");
+        assert!(
+            sos >= 10,
+            "only {sos} SOS beacons after chat used its whole share"
+        );
     }
 
     #[test]
@@ -264,7 +276,7 @@ mod tests {
             assert!(sent < 1000);
         }
         // own share alone is ~1.8 s of airtime; borrowing from idle classes adds the rest
-        assert!(sent >= 20 && sent <= 70, "sos sent {sent}");
+        assert!((20..=70).contains(&sent), "sos sent {sent}");
         assert!(!g.try_send(0, Class::Ack, 4)); // others were drained by the borrowing
     }
 

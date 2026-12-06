@@ -188,7 +188,9 @@ impl GatewayKeyring {
         if !membership.is_trusted(gateway) {
             return Err(EnvelopeError::GatewayNotTrusted);
         }
-        self.keys.get(gateway).ok_or(EnvelopeError::GatewayNotEnrolled)
+        self.keys
+            .get(gateway)
+            .ok_or(EnvelopeError::GatewayNotEnrolled)
     }
 }
 
@@ -206,7 +208,11 @@ pub const SEAL_OVERHEAD: usize = 1 + 32 + 16;
 /// 12 bytes on air.
 const SINGLE_USE_NONCE: [u8; 12] = [0; 12];
 
-fn derive_key(shared: &[u8; 32], ephemeral_public: &[u8; 32], gateway_public: &[u8; 32]) -> [u8; 32] {
+fn derive_key(
+    shared: &[u8; 32],
+    ephemeral_public: &[u8; 32],
+    gateway_public: &[u8; 32],
+) -> [u8; 32] {
     let mut info = Vec::with_capacity(SEAL_DOMAIN.len() + 64);
     info.extend_from_slice(SEAL_DOMAIN);
     info.extend_from_slice(ephemeral_public);
@@ -450,7 +456,7 @@ pub fn reconstruct_envelope(tag: [u8; 8], shards: &[RadioShard]) -> Result<Vec<u
             .entry(shard.index)
             .or_default();
         if candidates.len() < MAX_CANDIDATES_PER_INDEX
-            && !candidates.iter().any(|c| *c == shard.data.as_slice())
+            && !candidates.contains(&shard.data.as_slice())
         {
             candidates.push(&shard.data);
         }
@@ -465,7 +471,8 @@ pub fn reconstruct_envelope(tag: [u8; 8], shards: &[RadioShard]) -> Result<Vec<u
 
     // Only groups that could decode, most distinct indices first; ties
     // broken by params for determinism.
-    let mut ordered: Vec<(Params, BTreeMap<u8, Vec<&[u8]>>)> = groups
+    type CandidateGroup<'a> = (Params, BTreeMap<u8, Vec<&'a [u8]>>);
+    let mut ordered: Vec<CandidateGroup<'_>> = groups
         .into_iter()
         .filter(|((k, _, _), by_index)| by_index.len() >= *k as usize)
         .collect();
@@ -695,7 +702,12 @@ mod tests {
             })
         );
         ring.accept(n.key(3), &n.membership).unwrap();
-        assert_eq!(ring.key_for(&n.gateway_id, &n.membership).unwrap().key_epoch, 3);
+        assert_eq!(
+            ring.key_for(&n.gateway_id, &n.membership)
+                .unwrap()
+                .key_epoch,
+            3
+        );
     }
 
     // ---- Sealing ----
@@ -778,7 +790,11 @@ mod tests {
                     .filter(|s| s.index != a && s.index != b)
                     .cloned()
                     .collect();
-                assert_eq!(reconstruct_envelope(tag, &kept).unwrap(), sealed, "lost {a},{b}");
+                assert_eq!(
+                    reconstruct_envelope(tag, &kept).unwrap(),
+                    sealed,
+                    "lost {a},{b}"
+                );
             }
         }
     }
@@ -788,7 +804,10 @@ mod tests {
         let mut sealed = sealed_bytes(50);
         sealed.extend_from_slice(&[0, 0, 0]);
         let shards = shard_envelope(&sealed, 2, 1, SF8_SHARD_LEN).unwrap();
-        assert_eq!(reconstruct_envelope(shards[0].tag, &shards).unwrap(), sealed);
+        assert_eq!(
+            reconstruct_envelope(shards[0].tag, &shards).unwrap(),
+            sealed
+        );
 
         let max = max_envelope_len(2, SF8_SHARD_LEN);
         assert_eq!(
@@ -869,16 +888,24 @@ mod tests {
                 ..s.clone()
             })
             .collect();
-        assert_eq!(reconstruct_envelope(tag, &junk), Err(EnvelopeError::NoValidSubset));
+        assert_eq!(
+            reconstruct_envelope(tag, &junk),
+            Err(EnvelopeError::NoValidSubset)
+        );
     }
 
     #[test]
     fn decode_wire_rejects_bad_headers() {
-        let shard = shard_envelope(&sealed_bytes(10), 1, 1, 60).unwrap().remove(0);
+        let shard = shard_envelope(&sealed_bytes(10), 1, 1, 60)
+            .unwrap()
+            .remove(0);
         let wire = shard.encode_wire();
         let mut bad = wire.clone();
         bad[0] = b'X';
-        assert_eq!(RadioShard::decode_wire(&bad), Err(EnvelopeError::InvalidHeader));
+        assert_eq!(
+            RadioShard::decode_wire(&bad),
+            Err(EnvelopeError::InvalidHeader)
+        );
         let mut bad = wire.clone();
         bad[3] = 9; // index past total
         assert_eq!(
@@ -913,7 +940,8 @@ mod tests {
     fn reassembler_memory_is_bounded() {
         let mut r = Reassembler::new(2, 3);
         for n in 0..5u8 {
-            let shards = shard_envelope(&sealed_bytes(100 + n as usize), 4, 2, SF8_SHARD_LEN).unwrap();
+            let shards =
+                shard_envelope(&sealed_bytes(100 + n as usize), 4, 2, SF8_SHARD_LEN).unwrap();
             r.insert(shards[0].clone());
         }
         assert_eq!(r.pending.len(), 2);

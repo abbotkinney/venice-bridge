@@ -35,7 +35,14 @@ fn parse_name(n: &str) -> Option<(u64, Meta)> {
     if it.next().is_some() {
         return None;
     }
-    Some((id, Meta { ftype, seq, expires }))
+    Some((
+        id,
+        Meta {
+            ftype,
+            seq,
+            expires,
+        },
+    ))
 }
 
 impl Store {
@@ -43,7 +50,10 @@ impl Store {
     /// Anything in it that is not a frame file, such as a leftover .tmp, is deleted.
     pub fn open(dir: &Path) -> Store {
         let _ = fs::create_dir_all(dir);
-        let mut s = Store { dir: Some(dir.to_path_buf()), ..Default::default() };
+        let mut s = Store {
+            dir: Some(dir.to_path_buf()),
+            ..Default::default()
+        };
         if let Ok(rd) = fs::read_dir(dir) {
             for e in rd.flatten() {
                 match parse_name(&e.file_name().to_string_lossy()) {
@@ -56,7 +66,12 @@ impl Store {
                 }
             }
         }
-        s.next_seq = s.index.values().map(|m| m.seq).max().map_or(0, |m| m.wrapping_add(1));
+        s.next_seq = s
+            .index
+            .values()
+            .map(|m| m.seq)
+            .max()
+            .map_or(0, |m| m.wrapping_add(1));
         s.purge();
         s
     }
@@ -72,11 +87,18 @@ impl Store {
         if self.index.contains_key(&id) {
             return;
         }
-        let m = Meta { ftype, seq: self.next_seq, expires: now_secs() + keep_secs };
+        let m = Meta {
+            ftype,
+            seq: self.next_seq,
+            expires: now_secs() + keep_secs,
+        };
         match self.path(id, &m) {
             Some(p) => {
                 let tmp = p.with_extension("tmp");
-                if fs::write(&tmp, frame).and_then(|_| fs::rename(&tmp, &p)).is_err() {
+                if fs::write(&tmp, frame)
+                    .and_then(|_| fs::rename(&tmp, &p))
+                    .is_err()
+                {
                     let _ = fs::remove_file(&tmp);
                     return;
                 }
@@ -113,7 +135,12 @@ impl Store {
             .filter(|(_, m)| m.expires > now)
             .map(|(i, m)| (*i, *m))
             .collect();
-        v.sort_by_key(|(_, m)| (std::cmp::Reverse(m.ftype == T_SOS), std::cmp::Reverse(m.seq)));
+        v.sort_by_key(|(_, m)| {
+            (
+                std::cmp::Reverse(m.ftype == T_SOS),
+                std::cmp::Reverse(m.seq),
+            )
+        });
         v.into_iter().take(limit).map(|(i, _)| i).collect()
     }
 

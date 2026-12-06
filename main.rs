@@ -33,10 +33,7 @@ pub struct NowPlayingBeacon {
 impl NowPlayingBeacon {
     /// Parse and authenticate a fixed-width beacon without casting untrusted
     /// network bytes to a Rust struct (which could create alignment/UB issues).
-    pub fn from_bytes_verified(
-        buf: &[u8; 64],
-        shared_secret: &[u8],
-    ) -> Result<Self, &'static str> {
+    pub fn from_bytes_verified(buf: &[u8; 64], shared_secret: &[u8]) -> Result<Self, &'static str> {
         if &buf[0..2] != b"VT" || buf[2] != 0x11 {
             return Err("invalid magic or version");
         }
@@ -44,8 +41,7 @@ impl NowPlayingBeacon {
             return Err("HMAC key must be at least 32 bytes");
         }
 
-        let mut mac =
-            HmacSha256::new_from_slice(shared_secret).map_err(|_| "key error")?;
+        let mut mac = HmacSha256::new_from_slice(shared_secret).map_err(|_| "key error")?;
         mac.update(&buf[0..48]);
         let expected = mac.finalize().into_bytes();
         if expected[0..16].ct_eq(&buf[48..64]).unwrap_u8() != 1 {
@@ -94,7 +90,7 @@ fn load_shared_secret() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 }
 
 fn decode_hex_key(encoded: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    if encoded.len() % 2 != 0 {
+    if !encoded.len().is_multiple_of(2) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "HMAC key hex must have even length",
@@ -143,7 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     beacon.label_str()
                 );
 
-                if fs::write(WEB_BIN_TMP, &buf).is_ok() {
+                if fs::write(WEB_BIN_TMP, buf).is_ok() {
                     let _ = fs::rename(WEB_BIN_TMP, WEB_BIN_OUT);
                 }
             }
@@ -151,7 +147,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {

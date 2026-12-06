@@ -219,7 +219,8 @@ impl McLink {
     pub fn mtu_set(&mut self) {
         if self.state == McState::WaitMtu {
             self.state = McState::Starting;
-            self.actions.push_back(McAction::Write(app_start(&self.cfg.app_name)));
+            self.actions
+                .push_back(McAction::Write(app_start(&self.cfg.app_name)));
         }
     }
 
@@ -243,13 +244,17 @@ impl McLink {
     /// One notification from the node.
     pub fn frame(&mut self, f: &[u8]) {
         let Some(&t) = f.first() else { return };
-        if matches!(self.state, McState::Disconnected | McState::WaitMtu | McState::Failed) {
+        if matches!(
+            self.state,
+            McState::Disconnected | McState::WaitMtu | McState::Failed
+        ) {
             return;
         }
         match t {
             R_SELF_INFO if self.state == McState::Starting => {
                 self.state = McState::Querying;
-                self.actions.push_back(McAction::Write(vec![CMD_DEVICE_QUERY, 0x03]));
+                self.actions
+                    .push_back(McAction::Write(vec![CMD_DEVICE_QUERY, 0x03]));
             }
             R_DEVICE_INFO if self.state == McState::Querying => {
                 let Some(&max) = f.get(3) else { return };
@@ -271,7 +276,9 @@ impl McLink {
                 match self.awaiting.pop_front() {
                     Some(Await::SetChannel) if t == R_OK => self.ready(),
                     Some(Await::SetChannel) => self.fail(McFail::Rejected(code)),
-                    Some(Await::Send) if t == R_ERROR => self.events.push_back(McEvent::SendFailed(code)),
+                    Some(Await::Send) if t == R_ERROR => {
+                        self.events.push_back(McEvent::SendFailed(code))
+                    }
                     _ => {}
                 }
             }
@@ -286,7 +293,7 @@ impl McLink {
                 }
                 self.sync(); // ask for the next one
             }
-            R_NO_MORE => {} // drained
+            R_NO_MORE => {}                             // drained
             x if TEXT_MSGS.contains(&x) => self.sync(), // not ours; keep draining so the queue never fills
             _ => {}
         }
@@ -301,8 +308,11 @@ impl McLink {
             return Err(McSendError::TooLong);
         }
         self.awaiting.push_back(Await::Send);
-        self.actions
-            .push_back(McAction::Write(send_channel_data(self.cfg.channel_idx, self.cfg.data_type, payload)));
+        self.actions.push_back(McAction::Write(send_channel_data(
+            self.cfg.channel_idx,
+            self.cfg.data_type,
+            payload,
+        )));
         Ok(())
     }
 }
@@ -315,7 +325,13 @@ mod tests {
     const SECRET: [u8; 16] = [7; 16];
 
     fn cfg(secret: Option<[u8; 16]>) -> McConfig {
-        McConfig { app_name: "clowncall".into(), channel_idx: 2, channel_name: "venice-sos".into(), channel_secret: secret, data_type: DT }
+        McConfig {
+            app_name: "clowncall".into(),
+            channel_idx: 2,
+            channel_name: "venice-sos".into(),
+            channel_secret: secret,
+            data_type: DT,
+        }
     }
 
     fn drain(l: &mut McLink) -> Vec<McAction> {
@@ -382,7 +398,10 @@ mod tests {
         assert_eq!(drain(&mut l), vec![w(vec![0x16, 0x03])]);
         l.frame(&device_info(8));
         assert_eq!(l.state(), McState::Configuring);
-        assert_eq!(drain(&mut l), vec![w(set_channel(2, "venice-sos", &SECRET))]);
+        assert_eq!(
+            drain(&mut l),
+            vec![w(set_channel(2, "venice-sos", &SECRET))]
+        );
         l.frame(&[R_OK]);
         assert_eq!(l.state(), McState::Ready);
         assert_eq!(events(&mut l), vec![McEvent::Ready]);
@@ -407,7 +426,10 @@ mod tests {
         l.frame(&[R_SELF_INFO]);
         l.frame(&device_info(2)); // slots 0 and 1 only; we want 2
         assert_eq!(l.state(), McState::Failed);
-        assert_eq!(events(&mut l), vec![McEvent::Failed(McFail::ChannelIndexTooHigh { max: 2 })]);
+        assert_eq!(
+            events(&mut l),
+            vec![McEvent::Failed(McFail::ChannelIndexTooHigh { max: 2 })]
+        );
     }
 
     #[test]
@@ -439,7 +461,9 @@ mod tests {
         assert_eq!(l.send(&[0u8; 166]), Err(McSendError::TooLong)); // permanent TABLE_FULL on the radio
         assert!(l.send(&[0u8; 165]).is_ok());
         let acts = drain(&mut l);
-        let McAction::Write(f) = &acts[0] else { panic!() };
+        let McAction::Write(f) = &acts[0] else {
+            panic!()
+        };
         assert_eq!(&f[..5], &[0x3E, 2, 0xFF, 0x42, 0xFF]);
         assert_eq!(f.len(), 5 + 165);
     }
@@ -501,7 +525,12 @@ mod tests {
         let mut seed = 99u32;
         for _ in 0..3000 {
             let n = (seed % 30) as usize;
-            let v: Vec<u8> = (0..n).map(|_| { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (seed >> 24) as u8 }).collect();
+            let v: Vec<u8> = (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (seed >> 24) as u8
+                })
+                .collect();
             l.frame(&v);
         }
     }
@@ -520,6 +549,8 @@ mod tests {
 
     #[test]
     fn our_own_beacon_fits_with_room_to_spare() {
-        assert!(crate::beacon::BEACON_LEN <= MAX_DATAGRAM && 24 <= MAX_DATAGRAM);
+        const {
+            assert!(crate::beacon::BEACON_LEN <= MAX_DATAGRAM && 24 <= MAX_DATAGRAM);
+        }
     }
 }

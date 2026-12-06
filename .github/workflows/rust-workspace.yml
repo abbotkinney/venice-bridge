@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - rebuild/venice-workspace-1.0
+      - migration/ftw-compatibility-1.0
   pull_request:
     branches:
       - rebuild/venice-workspace-1.0
+      - migration/ftw-compatibility-1.0
   workflow_dispatch:
 
 permissions:
@@ -47,3 +49,6 @@ jobs:
 
       - name: Run all workspace tests
         run: cargo test --locked --workspace --all-targets
+
+      - name: Run strict Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings

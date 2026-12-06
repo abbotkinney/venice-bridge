@@ -31,7 +31,13 @@ pub enum Kind {
     Ack,
     Status,
 }
-const KINDS: [Kind; 5] = [Kind::Sos, Kind::Update, Kind::Cancel, Kind::Ack, Kind::Status];
+const KINDS: [Kind; 5] = [
+    Kind::Sos,
+    Kind::Update,
+    Kind::Cancel,
+    Kind::Ack,
+    Kind::Status,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
@@ -44,8 +50,16 @@ pub enum Code {
     Safe,
     Other,
 }
-const CODES: [Code; 8] =
-    [Code::None, Code::Trapped, Code::Medical, Code::Fire, Code::Flood, Code::Unsafe, Code::Safe, Code::Other];
+const CODES: [Code; 8] = [
+    Code::None,
+    Code::Trapped,
+    Code::Medical,
+    Code::Fire,
+    Code::Flood,
+    Code::Unsafe,
+    Code::Safe,
+    Code::Other,
+];
 
 fn kind_bits(k: Kind) -> u8 {
     KINDS.iter().position(|x| *x == k).unwrap() as u8
@@ -105,12 +119,18 @@ fn m_per_deg_lon(origin: &Origin) -> f64 {
 
 /// Smallest accuracy bucket that covers `metres`; the last bucket for anything worse.
 pub fn accuracy_bucket(metres: f64) -> u8 {
-    ACCURACY_M.iter().position(|b| metres <= *b as f64).unwrap_or(3) as u8
+    ACCURACY_M
+        .iter()
+        .position(|b| metres <= *b as f64)
+        .unwrap_or(3) as u8
 }
 
 /// Smallest stale step that lasts at least `minutes` (capped at 24 h).
 pub fn stale_bucket(minutes: u32) -> u8 {
-    STALE_MINUTES.iter().position(|s| minutes <= *s as u32).unwrap_or(7) as u8
+    STALE_MINUTES
+        .iter()
+        .position(|s| minutes <= *s as u32)
+        .unwrap_or(7) as u8
 }
 
 impl Beacon {
@@ -127,7 +147,9 @@ impl Beacon {
             return Err(BeaconError::OutOfArea);
         }
         let (x, y) = (x as u16, y as u16);
-        let f = (self.flags.medical as u8) << 2 | (self.flags.can_move as u8) << 1 | self.flags.group as u8;
+        let f = (self.flags.medical as u8) << 2
+            | (self.flags.can_move as u8) << 1
+            | self.flags.group as u8;
         Ok([
             VER << 6 | kind_bits(self.kind) << 3 | code_bits(self.code),
             (self.id >> 16) as u8,
@@ -147,7 +169,12 @@ pub fn encode_ack(code: Code, id: u32) -> Result<[u8; ACK_LEN], BeaconError> {
     if id > ID_MAX {
         return Err(BeaconError::IdTooLarge);
     }
-    Ok([VER << 6 | kind_bits(Kind::Ack) << 3 | code_bits(code), (id >> 16) as u8, (id >> 8) as u8, id as u8])
+    Ok([
+        VER << 6 | kind_bits(Kind::Ack) << 3 | code_bits(code),
+        (id >> 16) as u8,
+        (id >> 8) as u8,
+        id as u8,
+    ])
 }
 
 /// Decodes a 10-byte beacon or a 4-byte ACK.
@@ -158,11 +185,17 @@ pub fn decode(b: &[u8], o: &Origin) -> Result<Packet, BeaconError> {
     if b[0] >> 6 != VER {
         return Err(BeaconError::BadVersion);
     }
-    let kind = *KINDS.get(((b[0] >> 3) & 7) as usize).ok_or(BeaconError::BadKind)?;
+    let kind = *KINDS
+        .get(((b[0] >> 3) & 7) as usize)
+        .ok_or(BeaconError::BadKind)?;
     let code = CODES[(b[0] & 7) as usize];
     let id = (b[1] as u32) << 16 | (b[2] as u32) << 8 | b[3] as u32;
     if b.len() == ACK_LEN {
-        return if kind == Kind::Ack { Ok(Packet::Ack { code, id }) } else { Err(BeaconError::BadKind) };
+        return if kind == Kind::Ack {
+            Ok(Packet::Ack { code, id })
+        } else {
+            Err(BeaconError::BadKind)
+        };
     }
     if kind == Kind::Ack {
         return Err(BeaconError::BadKind);
@@ -177,7 +210,11 @@ pub fn decode(b: &[u8], o: &Origin) -> Result<Packet, BeaconError> {
         lon: o.lon + x * STEP_M / m_per_deg_lon(o),
         stale_idx: b[8] >> 5,
         accuracy_idx: (b[8] >> 3) & 3,
-        flags: Flags { medical: b[8] & 4 != 0, can_move: b[8] & 2 != 0, group: b[8] & 1 != 0 },
+        flags: Flags {
+            medical: b[8] & 4 != 0,
+            can_move: b[8] & 2 != 0,
+            group: b[8] & 1 != 0,
+        },
         hop_budget: b[9] >> 5,
         age_min: b[9] & 31,
     }))
@@ -188,7 +225,10 @@ mod tests {
     use super::*;
 
     // South-west of Venice's historic centre; the box reaches about 131 km north and east.
-    const O: Origin = Origin { lat: 45.30, lon: 12.20 };
+    const O: Origin = Origin {
+        lat: 45.30,
+        lon: 12.20,
+    };
 
     fn sample() -> Beacon {
         Beacon {
@@ -199,7 +239,11 @@ mod tests {
             lon: 12.3387, // near Piazza San Marco
             stale_idx: stale_bucket(30),
             accuracy_idx: accuracy_bucket(12.0),
-            flags: Flags { medical: true, can_move: false, group: true },
+            flags: Flags {
+                medical: true,
+                can_move: false,
+                group: true,
+            },
             hop_budget: 3,
             age_min: 4,
         }
@@ -207,7 +251,8 @@ mod tests {
 
     fn metres(a: (f64, f64), b: (f64, f64)) -> f64 {
         let (dlat, dlon) = ((a.0 - b.0).to_radians(), (a.1 - b.1).to_radians());
-        let h = (dlat / 2.0).sin().powi(2) + a.0.to_radians().cos() * b.0.to_radians().cos() * (dlon / 2.0).sin().powi(2);
+        let h = (dlat / 2.0).sin().powi(2)
+            + a.0.to_radians().cos() * b.0.to_radians().cos() * (dlon / 2.0).sin().powi(2);
         6_371_000.0 * 2.0 * h.sqrt().asin()
     }
 
@@ -216,8 +261,13 @@ mod tests {
         let b = sample();
         let bytes = b.encode(&O).unwrap();
         assert_eq!(bytes.len(), 10);
-        let Packet::Beacon(d) = decode(&bytes, &O).unwrap() else { panic!() };
-        assert_eq!((d.kind, d.code, d.id, d.flags, d.hop_budget, d.age_min), (b.kind, b.code, b.id, b.flags, 3, 4));
+        let Packet::Beacon(d) = decode(&bytes, &O).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            (d.kind, d.code, d.id, d.flags, d.hop_budget, d.age_min),
+            (b.kind, b.code, b.id, b.flags, 3, 4)
+        );
         assert_eq!((d.stale_idx, d.accuracy_idx), (1, 1));
         let err = metres((b.lat, b.lon), (d.lat, d.lon));
         assert!(err < 2.0, "position off by {err} m");
@@ -227,7 +277,13 @@ mod tests {
     fn ack_is_4_bytes() {
         let a = encode_ack(Code::Safe, 0x123456).unwrap();
         assert_eq!(a.len(), 4);
-        assert_eq!(decode(&a, &O).unwrap(), Packet::Ack { code: Code::Safe, id: 0x123456 });
+        assert_eq!(
+            decode(&a, &O).unwrap(),
+            Packet::Ack {
+                code: Code::Safe,
+                id: 0x123456
+            }
+        );
     }
 
     #[test]
@@ -256,7 +312,7 @@ mod tests {
     #[test]
     fn a_4_byte_frame_that_is_not_an_ack_is_refused() {
         let mut a = encode_ack(Code::None, 1).unwrap();
-        a[0] = a[0] & !0x38; // kind Sos
+        a[0] &= !0x38; // kind Sos
         assert_eq!(decode(&a, &O), Err(BeaconError::BadKind));
     }
 
@@ -269,7 +325,9 @@ mod tests {
                     b.kind = *k;
                     b.code = c;
                     b.stale_idx = s;
-                    let Packet::Beacon(d) = decode(&b.encode(&O).unwrap(), &O).unwrap() else { panic!() };
+                    let Packet::Beacon(d) = decode(&b.encode(&O).unwrap(), &O).unwrap() else {
+                        panic!()
+                    };
                     assert_eq!((d.kind, d.code, d.stale_idx), (*k, c, s));
                 }
             }

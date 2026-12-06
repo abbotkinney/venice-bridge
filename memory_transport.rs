@@ -5,7 +5,9 @@
 //! FIFO and delivered only when the destination endpoint pumps its transport.
 //! No threads, clocks, sockets, randomness, or async runtime are involved.
 
-use crate::transport::{validate_frame_len, PeerId, ReceivedFrame, Transport, TransportError, TransportKind};
+use crate::transport::{
+    validate_frame_len, PeerId, ReceivedFrame, Transport, TransportError, TransportKind,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -40,12 +42,17 @@ impl MemoryNetwork {
         fabric.links.entry(id).or_default();
         fabric.inboxes.entry(id).or_default();
         drop(fabric);
-        MemoryEndpoint { id, network: self.clone() }
+        MemoryEndpoint {
+            id,
+            network: self.clone(),
+        }
     }
 
     /// Create a bidirectional link between two known or future endpoint IDs.
     pub fn connect(&self, a: PeerId, b: PeerId) {
-        if a == b { return; }
+        if a == b {
+            return;
+        }
         let mut fabric = self.inner.borrow_mut();
         fabric.links.entry(a).or_default().insert(b);
         fabric.links.entry(b).or_default().insert(a);
@@ -55,31 +62,53 @@ impl MemoryNetwork {
 
     pub fn disconnect(&self, a: PeerId, b: PeerId) {
         let mut fabric = self.inner.borrow_mut();
-        if let Some(peers) = fabric.links.get_mut(&a) { peers.remove(&b); }
-        if let Some(peers) = fabric.links.get_mut(&b) { peers.remove(&a); }
+        if let Some(peers) = fabric.links.get_mut(&a) {
+            peers.remove(&b);
+        }
+        if let Some(peers) = fabric.links.get_mut(&b) {
+            peers.remove(&a);
+        }
     }
 
     pub fn queued_frames(&self, id: PeerId) -> usize {
-        self.inner.borrow().inboxes.get(&id).map_or(0, VecDeque::len)
+        self.inner
+            .borrow()
+            .inboxes
+            .get(&id)
+            .map_or(0, VecDeque::len)
     }
 }
 
 impl MemoryEndpoint {
-    pub fn id(&self) -> PeerId { self.id }
+    pub fn id(&self) -> PeerId {
+        self.id
+    }
 }
 
 impl Transport for MemoryEndpoint {
-    fn kind(&self) -> TransportKind { TransportKind::Memory }
+    fn kind(&self) -> TransportKind {
+        TransportKind::Memory
+    }
 
-    fn max_frame_len(&self) -> usize { self.network.max_frame_len }
+    fn max_frame_len(&self) -> usize {
+        self.network.max_frame_len
+    }
 
     fn send_frame(&mut self, peer: PeerId, frame: &[u8]) -> Result<(), TransportError> {
         validate_frame_len(frame.len(), self.max_frame_len())?;
         let mut fabric = self.network.inner.borrow_mut();
-        let linked = fabric.links.get(&self.id).is_some_and(|peers| peers.contains(&peer));
-        if !linked { return Err(TransportError::PeerUnavailable(peer)); }
+        let linked = fabric
+            .links
+            .get(&self.id)
+            .is_some_and(|peers| peers.contains(&peer));
+        if !linked {
+            return Err(TransportError::PeerUnavailable(peer));
+        }
         let inbox = fabric.inboxes.entry(peer).or_default();
-        inbox.push_back(ReceivedFrame { peer: self.id, bytes: frame.to_vec() });
+        inbox.push_back(ReceivedFrame {
+            peer: self.id,
+            bytes: frame.to_vec(),
+        });
         Ok(())
     }
 
@@ -89,7 +118,10 @@ impl Transport for MemoryEndpoint {
     }
 
     fn peers(&self) -> Vec<PeerId> {
-        self.network.inner.borrow().links
+        self.network
+            .inner
+            .borrow()
+            .links
             .get(&self.id)
             .map(|peers| peers.iter().copied().collect())
             .unwrap_or_default()
@@ -148,8 +180,20 @@ mod tests {
         network.connect(1, 2);
         a.send_frame(2, b"first").unwrap();
         a.send_frame(2, b"second").unwrap();
-        assert_eq!(b.recv_frame().unwrap(), Some(ReceivedFrame { peer: 1, bytes: b"first".to_vec() }));
-        assert_eq!(b.recv_frame().unwrap(), Some(ReceivedFrame { peer: 1, bytes: b"second".to_vec() }));
+        assert_eq!(
+            b.recv_frame().unwrap(),
+            Some(ReceivedFrame {
+                peer: 1,
+                bytes: b"first".to_vec()
+            })
+        );
+        assert_eq!(
+            b.recv_frame().unwrap(),
+            Some(ReceivedFrame {
+                peer: 1,
+                bytes: b"second".to_vec()
+            })
+        );
         assert_eq!(b.recv_frame().unwrap(), None);
     }
 
@@ -160,7 +204,10 @@ mod tests {
         let _b = network.endpoint(2);
         network.connect(1, 2);
         network.disconnect(1, 2);
-        assert_eq!(a.send_frame(2, b"x"), Err(TransportError::PeerUnavailable(2)));
+        assert_eq!(
+            a.send_frame(2, b"x"),
+            Err(TransportError::PeerUnavailable(2))
+        );
     }
 
     #[test]
@@ -169,7 +216,13 @@ mod tests {
         let mut a = network.endpoint(1);
         let _b = network.endpoint(2);
         network.connect(1, 2);
-        assert!(matches!(a.send_frame(2, b"12345"), Err(TransportError::FrameTooLarge { actual: 5, maximum: 4 })));
+        assert!(matches!(
+            a.send_frame(2, b"12345"),
+            Err(TransportError::FrameTooLarge {
+                actual: 5,
+                maximum: 4
+            })
+        ));
         assert_eq!(network.queued_frames(2), 0);
     }
 }

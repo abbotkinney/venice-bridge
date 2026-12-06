@@ -101,7 +101,12 @@ pub fn to_radio_disconnect() -> Vec<u8> {
 /// Serial / TCP framing: 0x94 0xC3, length (big-endian u16), message. BLE does not use it.
 pub fn frame_stream(msg: &[u8]) -> Vec<u8> {
     let mut f = Vec::with_capacity(msg.len() + 4);
-    f.extend_from_slice(&[SERIAL_START1, SERIAL_START2, (msg.len() >> 8) as u8, msg.len() as u8]);
+    f.extend_from_slice(&[
+        SERIAL_START1,
+        SERIAL_START2,
+        (msg.len() >> 8) as u8,
+        msg.len() as u8,
+    ]);
     f.extend_from_slice(msg);
     f
 }
@@ -254,7 +259,11 @@ impl Deframer {
         self.buf.extend_from_slice(data);
         let mut out = Vec::new();
         loop {
-            let Some(pos) = self.buf.windows(2).position(|w| w == [SERIAL_START1, SERIAL_START2]) else {
+            let Some(pos) = self
+                .buf
+                .windows(2)
+                .position(|w| w == [SERIAL_START1, SERIAL_START2])
+            else {
                 // keep a trailing start byte: its partner may arrive next
                 if self.buf.last() == Some(&SERIAL_START1) {
                     let keep = self.buf.len() - 1;
@@ -293,8 +302,8 @@ mod tests {
     fn matches_the_published_hello_example() {
         // Worked example: ToRadio carrying "Hello" to broadcast, want_ack, id 0x94EC065B, port 1.
         let want = [
-            0x0a, 0x17, 0x15, 0xff, 0xff, 0xff, 0xff, 0x22, 0x09, 0x08, 0x01, 0x12, 0x05, 0x48, 0x65, 0x6c, 0x6c,
-            0x6f, 0x35, 0x5b, 0x06, 0xec, 0x94, 0x50, 0x01,
+            0x0a, 0x17, 0x15, 0xff, 0xff, 0xff, 0xff, 0x22, 0x09, 0x08, 0x01, 0x12, 0x05, 0x48,
+            0x65, 0x6c, 0x6c, 0x6f, 0x35, 0x5b, 0x06, 0xec, 0x94, 0x50, 0x01,
         ];
         let got = to_radio_packet(&TxPacket {
             to: BROADCAST,
@@ -322,7 +331,15 @@ mod tests {
 
     #[test]
     fn decodes_a_received_packet() {
-        let tx = TxPacket { to: BROADCAST, channel: 2, portnum: 300, payload: b"abc", id: 7, hop_limit: 3, want_ack: false };
+        let tx = TxPacket {
+            to: BROADCAST,
+            channel: 2,
+            portnum: 300,
+            payload: b"abc",
+            id: 7,
+            hop_limit: 3,
+            want_ack: false,
+        };
         let mut mp = encode_mesh_packet(&tx);
         let mut from = Vec::new();
         put_fixed32(&mut from, 1, 0x1122_3344);
@@ -330,9 +347,17 @@ mod tests {
         let mut fr = Vec::new();
         put_u32(&mut fr, 1, 9); // FromRadio.id
         put_bytes(&mut fr, 2, &from);
-        let FromRadio::Packet(p) = decode_from_radio(&fr).unwrap() else { panic!() };
-        assert_eq!((p.from, p.to, p.id, p.channel, p.hop_limit), (0x1122_3344, BROADCAST, 7, 2, 3));
-        assert_eq!((p.portnum, p.payload.as_slice(), p.encrypted), (Some(300), &b"abc"[..], false));
+        let FromRadio::Packet(p) = decode_from_radio(&fr).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            (p.from, p.to, p.id, p.channel, p.hop_limit),
+            (0x1122_3344, BROADCAST, 7, 2, 3)
+        );
+        assert_eq!(
+            (p.portnum, p.payload.as_slice(), p.encrypted),
+            (Some(300), &b"abc"[..], false)
+        );
     }
 
     #[test]
@@ -356,7 +381,12 @@ mod tests {
         let _ = decode_from_radio(&[]);
         let mut seed = 12345u32;
         for _ in 0..2000 {
-            let v: Vec<u8> = (0..(seed % 40)).map(|_| { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (seed >> 24) as u8 }).collect();
+            let v: Vec<u8> = (0..(seed % 40))
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (seed >> 24) as u8
+                })
+                .collect();
             let _ = decode_from_radio(&v);
         }
     }
