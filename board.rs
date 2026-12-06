@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const VERSION: u8 = 1;
 const MAX_TITLE: usize = 120;
-const MAX_BODY: usize = 2048;
+const MAX_BODY: usize = 800;
 const MAX_EVENTS_SCAN: usize = 20_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
