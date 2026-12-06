@@ -227,6 +227,7 @@ impl MembershipRegistry {
         // binding have passed validation.
         self.trusted = next_trusted;
         self.checkpoint_epoch = checkpoint.epoch;
+        self.latest_checkpoint = Some(*checkpoint);
         Ok(())
     }
 }
