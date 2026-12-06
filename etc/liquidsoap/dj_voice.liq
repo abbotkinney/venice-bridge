@@ -1,0 +1,28 @@
+# Venice Tag offline DJ voice insertion.
+# Include this file in the existing playout script, then wrap the music source:
+#   %include "dj_voice.liq"
+#   radio = venice_dj_voice_program(radio)
+#
+# Do not put a second output here: the existing combined program must continue
+# to feed both Icecast and ALSA.
+
+# Local Unix socket is permission-controlled by the filesystem (unlike telnet).
+settings.server.socket := true
+settings.server.socket.path := "/run/venice-radio/liquidsoap.sock"
+settings.server.socket.permissions := 0o660
+
+dj_voice_queue = request.queue(id="dj_voice_queue")
+
+def venice_dj_voice_track_event(m) =
+  artist = m["artist"]
+  title = m["title"]
+  payload = "#{artist}|#{title}\n"
+  # Datagram is best-effort. A missing worker must never block playout.
+  ignore(process.run("printf '%s' #{process.quote(payload)} | socat - UNIX-SENDTO:/run/venice-radio/dj-request.sock"))
+end
+
+def venice_dj_voice_program(music) =
+  music.on_track(venice_dj_voice_track_event)
+  # Re-evaluate only at track boundaries. Queued speech cannot preempt music.
+  fallback(track_sensitive=true, [dj_voice_queue, music])
+end

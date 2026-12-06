@@ -1,0 +1,25 @@
+[Unit]
+Description=Venice Tag offline DJ voice worker
+After=local-fs.target
+Before=liquidsoap.service
+
+[Service]
+Type=simple
+User=venice-radio
+Group=venice-radio
+SupplementaryGroups=audio
+WorkingDirectory=/opt/venice-bridge
+EnvironmentFile=-/etc/venice-radio/dj-voice.env
+RuntimeDirectory=venice-radio
+RuntimeDirectoryMode=0770
+ExecStart=/usr/bin/python3 /opt/venice-bridge/services/dj_voice/dj_voice_worker.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/venice-radio /srv/venice-tag/dj-voice/ready /var/lib/venice-radio
+
+[Install]
+WantedBy=multi-user.target

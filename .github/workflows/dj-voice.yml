@@ -1,0 +1,35 @@
+name: DJ voice pipeline
+
+on:
+  push:
+    branches: [rebuild/venice-workspace-1.0]
+    paths:
+      - 'etc/liquidsoap/dj_voice.liq'
+      - 'services/dj_voice/**'
+      - 'tests/test_dj_voice_worker.py'
+      - 'deploy/systemd/venice-dj-voice.service'
+      - '.github/workflows/dj-voice.yml'
+  pull_request:
+    paths:
+      - 'etc/liquidsoap/dj_voice.liq'
+      - 'services/dj_voice/**'
+      - 'tests/test_dj_voice_worker.py'
+      - 'deploy/systemd/venice-dj-voice.service'
+      - '.github/workflows/dj-voice.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile worker and tests
+        run: python -m compileall -q services/dj_voice tests
+      - name: Run DJ worker tests
+        run: python -m unittest discover -s tests -v
