@@ -97,6 +97,11 @@ impl<C: VeniceClock> PrudenceEngine<C> {
         self.signed_posts.get(post_id)
     }
 
+    /// Deterministic signed-post enumeration for persistence and replication.
+    pub fn signed_posts(&self) -> impl Iterator<Item = &SignedPost> {
+        self.signed_posts.values()
+    }
+
     /// Verify an evidence receipt against the canonical membership registry
     /// before admitting it to the canonical evidence store.
     pub fn ingest_receipt(&mut self, receipt: EvidenceReceipt) -> Result<Hash32, PrudenceEngineError> {
