@@ -28,6 +28,7 @@ pub mod clock;
 pub mod envelope_framing;
 pub mod prudence_glue;
 pub mod prudence_snapshot;
+pub mod checkpoint;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
@@ -119,11 +120,12 @@ impl std::error::Error for MembershipError {}
 pub struct MembershipRegistry {
     enrollments: BTreeMap<NodeId, Enrollment>,
     trusted: BTreeSet<NodeId>,
+    checkpoint_epoch: u32,
 }
 
 impl MembershipRegistry {
     /// Promote an already-enrolled member into the trusted tier.
-    pub fn mark_trusted(&mut self, node_id: NodeId) -> Result<(), MembershipError> {
+    pub(crate) fn mark_trusted(&mut self, node_id: NodeId) -> Result<(), MembershipError> {
         if !self.enrollments.contains_key(&node_id) {
             return Err(MembershipError::NotEnrolled { node_id });
         }
