@@ -24,9 +24,9 @@
 
 Venice Tag Radio has an offline DJ voice integration module designed for **between-song announcements**. It queues locally synthesized Piper WAV clips in Liquidsoap; ordinary music is never ducked or preempted. Optional copy generation is restricted to a local loopback Ollama endpoint. The same final Liquidsoap program remains connected to Icecast and ALSA.
 
-- Liquidsoap module: \`etc/liquidsoap/dj_voice.liq\`
-- Worker: \`services/dj_voice/dj_voice_worker.py\`
-- Deployment: \`deploy/systemd/venice-dj-voice.service\`
-- Setup and safety gates: \`docs/offline-dj-voice.md\`
+- Liquidsoap module: `etc/liquidsoap/dj_voice.liq`
+- Worker: `services/dj_voice/dj_voice_worker.py`
+- Deployment: `deploy/systemd/venice-dj-voice.service`
+- Setup and safety gates: `docs/offline-dj-voice.md`
 
 The main playout script referenced above is not currently present in this branch. Follow the integration steps in the DJ voice documentation; no live service is changed or restarted by this repository commit.
