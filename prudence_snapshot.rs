@@ -123,6 +123,69 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         quorum_key: &VerifyingKey,
         epoch_floor: &mut CheckpointEpochFloor,
     ) -> Result<Self, SnapshotError> {
+        let minimum_epoch = epoch_floor.current();
+        let engine = Self::restore_candidate(
+            clock, path, max_remote_ahead_ms, quorum_key, minimum_epoch,
+        )?;
+        epoch_floor.advance(engine.membership().checkpoint_epoch())?;
+        Ok(engine)
+    }
+
+    /// Recover the canonical snapshot using a fresh clock for every candidate.
+    ///
+    /// The staged candidate is fully replayed before it can replace canonical
+    /// state. If it is invalid, it is removed and canonical state is replayed
+    /// with a new clock. A canonical snapshot below the durable floor is never
+    /// accepted.
+    pub fn recover_engine<F>(
+        mut make_clock: F,
+        canonical_path: impl AsRef<Path>,
+        max_remote_ahead_ms: u64,
+        quorum_key: &VerifyingKey,
+        epoch_floor: &mut CheckpointEpochFloor,
+    ) -> Result<Self, SnapshotError>
+    where
+        F: FnMut() -> C,
+    {
+        let canonical_path = canonical_path.as_ref();
+        let staged_path = staged_snapshot_path(canonical_path);
+        let minimum_epoch = epoch_floor.current();
+
+        if staged_path.exists() {
+            match Self::restore_candidate(
+                make_clock(), &staged_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
+            ) {
+                Ok(engine) => {
+                    let accepted_epoch = engine.membership().checkpoint_epoch();
+                    promote_staged_snapshot(&staged_path, canonical_path)?;
+                    epoch_floor.advance(accepted_epoch)?;
+                    return Ok(engine);
+                }
+                Err(_) => {
+                    // A bad staged file is never trusted. Remove it durably
+                    // before attempting canonical fallback with a fresh clock.
+                    fs::remove_file(&staged_path)?;
+                    sync_parent_dir(canonical_path)?;
+                }
+            }
+        }
+
+        let engine = Self::restore_candidate(
+            make_clock(), canonical_path, max_remote_ahead_ms, quorum_key, minimum_epoch,
+        )?;
+        // This also repairs the crash window where staged -> canonical rename
+        // completed but the floor update did not.
+        epoch_floor.advance(engine.membership().checkpoint_epoch())?;
+        Ok(engine)
+    }
+
+    fn restore_candidate(
+        clock: C,
+        path: impl AsRef<Path>,
+        max_remote_ahead_ms: u64,
+        quorum_key: &VerifyingKey,
+        minimum_epoch: u32,
+    ) -> Result<Self, SnapshotError> {
         let mut file = File::open(path)?;
         let size = file.metadata()?.len() as usize;
         if size > MAX_SNAPSHOT_BYTES || size < MAGIC.len() + 2 + 8 + 4 + 117 + 4 + 4 + 4 + 32 {
@@ -143,9 +206,8 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         let checkpoint = QuorumCheckpoint::decode_wire(c.take(crate::checkpoint::CHECKPOINT_WIRE_LEN)?)
             .map_err(SnapshotError::Checkpoint)?;
         checkpoint.verify(quorum_key).map_err(SnapshotError::Checkpoint)?;
-        let floor = epoch_floor.current();
-        if checkpoint.epoch < floor {
-            return Err(SnapshotError::EpochRollback { floor, snapshot: checkpoint.epoch });
+        if checkpoint.epoch < minimum_epoch {
+            return Err(SnapshotError::EpochRollback { floor: minimum_epoch, snapshot: checkpoint.epoch });
         }
 
         let enrollment_count = c.count()?;
@@ -211,8 +273,8 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         engine.clock_mut().restore_hlc(watermark)
             .map_err(|e| SnapshotError::Engine(PrudenceEngineError::Clock(e)))?;
 
-        // This is deliberately the final fallible operation before publication.
-        epoch_floor.advance(checkpoint.epoch)?;
+        // Candidate validation is side-effect-free with respect to the durable
+        // epoch floor. The caller publishes the candidate only after replay succeeds.
         Ok(engine)
     }
 }
@@ -279,6 +341,26 @@ impl CheckpointEpochFloor {
         if result.is_err() { let _ = fs::remove_file(&temp); }
         result
     }
+}
+
+fn staged_snapshot_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".staged");
+    PathBuf::from(name)
+}
+
+fn sync_parent_dir(path: &Path) -> Result<(), SnapshotError> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            File::open(parent)?.sync_all()?;
+        }
+    }
+    Ok(())
+}
+
+fn promote_staged_snapshot(staged: &Path, canonical: &Path) -> Result<(), SnapshotError> {
+    fs::rename(staged, canonical)?;
+    sync_parent_dir(canonical)
 }
 
 fn temporary_path(path: &Path) -> PathBuf {
@@ -352,6 +434,142 @@ impl<'a> Cursor<'a> {
     }
 }
 
+
+#[cfg(test)]
+mod staged_recovery_tests {
+    use super::*;
+    use crate::checkpoint::{compute_ledger_root, compute_trusted_set_root, CheckpointProposal, QuorumCheckpoint};
+    use crate::clock::SimulatedClock;
+    use ed25519_dalek::SigningKey;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir() -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("venice-staged-recovery-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_valid_snapshot(path: &Path, epoch: u32, quorum: &SigningKey) {
+        let candidates = [];
+        let mut membership = MembershipRegistry::default();
+        let checkpoint = QuorumCheckpoint::sign(CheckpointProposal {
+            epoch,
+            ledger_root: compute_ledger_root(&[]),
+            trusted_set_root: compute_trusted_set_root(&candidates).unwrap(),
+        }, quorum);
+        membership.apply_checkpoint(&checkpoint, &quorum.verifying_key(), &candidates, &[]).unwrap();
+        let engine = crate::prudence_glue::PrudenceEngine::new(SimulatedClock::new(10_000), membership);
+        engine.persist_snapshot(path).unwrap();
+    }
+
+    #[test]
+    fn floor_e_minus_one_promotes_fully_valid_staged_snapshot() {
+        let dir = temp_dir();
+        let canonical = dir.join("ledger.snap");
+        let staged = staged_snapshot_path(&canonical);
+        let quorum = SigningKey::from_bytes(&[61; 32]);
+        write_valid_snapshot(&canonical, 1, &quorum);
+        write_valid_snapshot(&staged, 2, &quorum);
+        let floor_path = dir.join("floor.bin");
+        let mut floor = CheckpointEpochFloor::open_or_init(&floor_path).unwrap();
+        floor.advance(1).unwrap();
+
+        let engine = crate::prudence_glue::PrudenceEngine::<SimulatedClock>::recover_engine(
+            || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
+        ).unwrap();
+
+        assert_eq!(engine.membership().checkpoint_epoch(), 2);
+        assert_eq!(floor.current(), 2);
+        assert!(!staged.exists());
+        let reopened = CheckpointEpochFloor::open_or_init(&floor_path).unwrap();
+        assert_eq!(reopened.current(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_staged_snapshot_at_old_floor_is_removed_and_canonical_restored() {
+        let dir = temp_dir();
+        let canonical = dir.join("ledger.snap");
+        let staged = staged_snapshot_path(&canonical);
+        let quorum = SigningKey::from_bytes(&[62; 32]);
+        write_valid_snapshot(&canonical, 1, &quorum);
+        fs::write(&staged, b"torn staged snapshot").unwrap();
+        let mut floor = CheckpointEpochFloor::open_or_init(dir.join("floor.bin")).unwrap();
+        floor.advance(1).unwrap();
+
+        let engine = crate::prudence_glue::PrudenceEngine::<SimulatedClock>::recover_engine(
+            || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
+        ).unwrap();
+
+        assert_eq!(engine.membership().checkpoint_epoch(), 1);
+        assert_eq!(floor.current(), 1);
+        assert!(!staged.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn floor_at_e_fails_closed_when_staged_is_missing_or_corrupt_and_canonical_is_old() {
+        for corrupt in [false, true] {
+            let dir = temp_dir();
+            let canonical = dir.join("ledger.snap");
+            let staged = staged_snapshot_path(&canonical);
+            let quorum = SigningKey::from_bytes(&[63; 32]);
+            write_valid_snapshot(&canonical, 1, &quorum);
+            if corrupt { fs::write(&staged, b"corrupt").unwrap(); }
+            let mut floor = CheckpointEpochFloor::open_or_init(dir.join("floor.bin")).unwrap();
+            floor.advance(2).unwrap();
+
+            let result = crate::prudence_glue::PrudenceEngine::<SimulatedClock>::recover_engine(
+                || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
+            );
+            assert!(result.is_err());
+            assert_eq!(floor.current(), 2);
+            assert!(!staged.exists());
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn canonical_at_floor_repairs_crash_after_promotion_before_floor_advance() {
+        let dir = temp_dir();
+        let canonical = dir.join("ledger.snap");
+        let quorum = SigningKey::from_bytes(&[64; 32]);
+        write_valid_snapshot(&canonical, 2, &quorum);
+        let floor_path = dir.join("floor.bin");
+        let mut floor = CheckpointEpochFloor::open_or_init(&floor_path).unwrap();
+        floor.advance(1).unwrap();
+
+        let engine = crate::prudence_glue::PrudenceEngine::<SimulatedClock>::recover_engine(
+            || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
+        ).unwrap();
+
+        assert_eq!(engine.membership().checkpoint_epoch(), 2);
+        assert_eq!(floor.current(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn floor_at_e_accepts_a_valid_staged_candidate() {
+        let dir = temp_dir();
+        let canonical = dir.join("ledger.snap");
+        let staged = staged_snapshot_path(&canonical);
+        let quorum = SigningKey::from_bytes(&[65; 32]);
+        write_valid_snapshot(&canonical, 1, &quorum);
+        write_valid_snapshot(&staged, 2, &quorum);
+        let mut floor = CheckpointEpochFloor::open_or_init(dir.join("floor.bin")).unwrap();
+        floor.advance(2).unwrap();
+
+        let engine = crate::prudence_glue::PrudenceEngine::<SimulatedClock>::recover_engine(
+            || SimulatedClock::new(10_000), &canonical, 30_000, &quorum.verifying_key(), &mut floor,
+        ).unwrap();
+
+        assert_eq!(engine.membership().checkpoint_epoch(), 2);
+        assert_eq!(floor.current(), 2);
+        assert!(!staged.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
 
 #[cfg(test)]
 mod epoch_floor_tests {
