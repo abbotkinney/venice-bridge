@@ -1,4 +1,4 @@
-//! Proof of Prudence ledger — layers 1, 2, 5 and 8.
+pub mod types;\n//! Proof of Prudence ledger — layers 1, 2, 5 and 8.
 //!
 //! Implemented here:
 //! 1. Hash-linked append-only records for one author node.
