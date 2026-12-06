@@ -121,6 +121,8 @@ pub struct MembershipRegistry {
     enrollments: BTreeMap<NodeId, Enrollment>,
     trusted: BTreeSet<NodeId>,
     checkpoint_epoch: u32,
+    /// Most recently applied quorum checkpoint; required for authenticated snapshot restore.
+    pub(crate) latest_checkpoint: Option<QuorumCheckpoint>,
 }
 
 impl MembershipRegistry {
