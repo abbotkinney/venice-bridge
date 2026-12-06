@@ -69,7 +69,7 @@ impl MemoryEndpoint {
 }
 
 impl Transport for MemoryEndpoint {
-    fn kind(&self) -> TransportKind { TransportKind::Other }
+    fn kind(&self) -> TransportKind { TransportKind::Memory }
 
     fn max_frame_len(&self) -> usize { self.network.max_frame_len }
 
@@ -134,10 +134,10 @@ mod tests {
         let _peer = network.endpoint(2);
         network.connect(1, 2);
         mesh.pump_transport(&mut endpoint).unwrap();
-        assert!(mesh.peers.contains(&2));
+        assert!(mesh.connected_peers().contains(&2));
         network.disconnect(1, 2);
         mesh.pump_transport(&mut endpoint).unwrap();
-        assert!(!mesh.peers.contains(&2));
+        assert!(!mesh.connected_peers().contains(&2));
     }
 
     #[test]
