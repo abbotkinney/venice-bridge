@@ -8,6 +8,8 @@ This document is an organizing contract, not evidence that every listed module i
 
 ## Related architecture assessments
 
+- [AREDN Network Integration](AREDN-INTEGRATION.md) — read-only adapter architecture for authorized AREDN inventory, RF/DTD/supernode topology, provenance, and telemetry. Specification only; no live connector is implied.
+
 - [External Mesh Compatibility Assessment](EXTERNAL-MESH-COMPATIBILITY.md) — design-only assessment of SignalMatrix and Crow, proposed Venice Bridge boundaries, integration risks, and verification plan. No integration or deployment is implied.
 
 ## Status legend
@@ -61,6 +63,7 @@ This document is an organizing contract, not evidence that every listed module i
 │   ├── radio/                      # PARTIAL: vendor/radio adapters
 │   ├── arden/                      # VERIFY: Arden adapter home
 │   ├── oracle/                     # RESERVED: Oracle control-plane/API adapter
+│   ├── aredn/                      # PARTIAL: AREDN read-only integration specification; adapter code not established
 │   └── data/                       # RESERVED: data-mesh connectors and projections
 │
 ├── protocols/
@@ -98,7 +101,9 @@ Prudence owns evidence receipts, validation context, membership views, policy ev
 
 ### Radio and Spectrum Manager
 
-Radio owns radio abstractions and transport-facing capabilities. Spectrum Manager owns inventory, telemetry, authorization-status reporting, and its viewer/API boundary. AFC/GVP fields remain informational unless an independently approved and authenticated provider workflow is implemented. No placeholder grants radio authorization or permits transmit configuration changes.
+Radio owns radio abstractions and transport-facing capabilities. Spectrum Manager owns inventory, telemetry, authorization-status reporting, topology observations, and its viewer/API boundary. AFC/GVP fields remain informational unless an independently approved and authenticated provider workflow is implemented. No placeholder grants radio authorization or permits transmit configuration changes.
+
+AREDN is represented by a source-specific, read-only adapter under `adapters/aredn/`, with Spectrum Manager owning normalized inventory/topology observations and telemetry. Keep RF, wired DTD, and supernode/WireGuard relationships as distinct link types. The architecture and owner-supplied historical observations are documented in [AREDN-INTEGRATION.md](AREDN-INTEGRATION.md); this is a specification, not a completed connector or verified route.
 
 ### FTW Ring, Venice Tag, Beach Board and Voice
 
