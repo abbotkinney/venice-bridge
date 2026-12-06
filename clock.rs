@@ -161,10 +161,6 @@ impl SimulatedClock {
         self.wall.unix_epoch_ms = self.wall.unix_epoch_ms.saturating_add(millis);
     }
 
-    pub fn set_hlc(&mut self, timestamp: HlcTimestamp) {
-        self.hlc = HlcClock::from_timestamp(timestamp);
-    }
-
     pub fn peer_observations(&self) -> &BTreeMap<NodeId, PeerTimeObservation> {
         &self.peer_observations
     }
