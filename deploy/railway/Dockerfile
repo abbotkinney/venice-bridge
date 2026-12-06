@@ -2,7 +2,7 @@
 FROM rust:1-bookworm AS builder
 WORKDIR /app
 COPY . .
-RUN cargo build --release --locked --bin venice-bridge-api
+RUN cargo generate-lockfile && cargo build --release --locked --bin venice-bridge-api
 
 FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 --create-home venice
