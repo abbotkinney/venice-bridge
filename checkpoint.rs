@@ -35,6 +35,7 @@ pub enum CheckpointError {
     MemberNotEnrolled(NodeId),
     MemberKeyMismatch(NodeId),
     TrustedRootMismatch,
+    LedgerRootMismatch,
 }
 impl fmt::Display for CheckpointError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -49,6 +50,7 @@ impl fmt::Display for CheckpointError {
             Self::MemberNotEnrolled(_) => write!(f, "trusted set includes a node not enrolled locally"),
             Self::MemberKeyMismatch(_) => write!(f, "trusted set public key differs from local enrollment"),
             Self::TrustedRootMismatch => write!(f, "trusted set does not match the signed root"),
+            Self::LedgerRootMismatch => write!(f, "admitted ledger does not match the signed root"),
         }
     }
 }
@@ -187,6 +189,22 @@ fn truncate_hash(digest: impl AsRef<[u8]>) -> CompactRoot {
 }
 
 impl MembershipRegistry {
+    /// Apply a checkpoint only when both its trusted-set commitment and its
+    /// ledger commitment match locally validated state.
+    pub fn apply_checkpoint_with_ledger(
+        &mut self,
+        checkpoint: &QuorumCheckpoint,
+        pinned_group_key: &VerifyingKey,
+        trusted_candidates: &[Enrollment],
+        admitted_posts: &[PrudencePost],
+    ) -> Result<(), CheckpointError> {
+        checkpoint.verify(pinned_group_key)?;
+        if compute_ledger_root(admitted_posts) != checkpoint.ledger_root {
+            return Err(CheckpointError::LedgerRootMismatch);
+        }
+        self.apply_checkpoint(checkpoint, pinned_group_key, trusted_candidates)
+    }
+
     /// Highest quorum checkpoint applied to this in-memory registry.
     pub fn checkpoint_epoch(&self) -> u32 {
         self.checkpoint_epoch
