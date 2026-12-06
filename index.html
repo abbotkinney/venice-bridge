@@ -88,8 +88,8 @@
     }
 
     function connectTelemetry() {
-      // The Rust bus exposes a read-only SSE endpoint on the station host.
-      const source = new EventSource(`${location.protocol}//${location.hostname}:8781/events`);
+      // Same-origin reverse proxy forwards /events to the Rust bus Unix socket.
+      const source = new EventSource("/events");
       const state = document.getElementById("sse-pill");
       source.onopen = () => { state.textContent = "Telemetry: LIVE"; };
       source.onerror = () => { state.textContent = "Telemetry: RECONNECTING"; };
