@@ -122,7 +122,7 @@ pub struct MembershipRegistry {
     trusted: BTreeSet<NodeId>,
     checkpoint_epoch: u32,
     /// Most recently applied quorum checkpoint; required for authenticated snapshot restore.
-    pub(crate) latest_checkpoint: Option<QuorumCheckpoint>,
+    pub(crate) latest_checkpoint: Option<crate::checkpoint::QuorumCheckpoint>,
 }
 
 impl MembershipRegistry {
