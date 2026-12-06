@@ -171,6 +171,7 @@ impl MembershipRegistry {
     }
 
     /// Iterate over every enrolled member, independent of trust tier.
+    /// The underlying BTreeMap keeps iteration deterministic by NodeId.
     pub fn all_enrollments(&self) -> impl Iterator<Item = &Enrollment> {
         self.enrollments.values()
     }
