@@ -189,22 +189,6 @@ fn truncate_hash(digest: impl AsRef<[u8]>) -> CompactRoot {
 }
 
 impl MembershipRegistry {
-    /// Apply a checkpoint only when both its trusted-set commitment and its
-    /// ledger commitment match locally validated state.
-    pub fn apply_checkpoint_with_ledger(
-        &mut self,
-        checkpoint: &QuorumCheckpoint,
-        pinned_group_key: &VerifyingKey,
-        trusted_candidates: &[Enrollment],
-        admitted_posts: &[PrudencePost],
-    ) -> Result<(), CheckpointError> {
-        checkpoint.verify(pinned_group_key)?;
-        if compute_ledger_root(admitted_posts) != checkpoint.ledger_root {
-            return Err(CheckpointError::LedgerRootMismatch);
-        }
-        self.apply_checkpoint(checkpoint, pinned_group_key, trusted_candidates)
-    }
-
     /// Highest quorum checkpoint applied to this in-memory registry.
     pub fn checkpoint_epoch(&self) -> u32 {
         self.checkpoint_epoch
@@ -217,8 +201,12 @@ impl MembershipRegistry {
         checkpoint: &QuorumCheckpoint,
         pinned_group_key: &VerifyingKey,
         trusted_candidates: &[Enrollment],
+        admitted_posts: &[PrudencePost],
     ) -> Result<(), CheckpointError> {
         checkpoint.verify(pinned_group_key)?;
+        if compute_ledger_root(admitted_posts) != checkpoint.ledger_root {
+            return Err(CheckpointError::LedgerRootMismatch);
+        }
         if checkpoint.epoch <= self.checkpoint_epoch {
             return Err(CheckpointError::StaleEpoch {
                 current: self.checkpoint_epoch,
@@ -290,7 +278,7 @@ mod tests {
             trusted_set_root: compute_trusted_set_root(&[a]).unwrap(),
         };
         let checkpoint = QuorumCheckpoint::sign(proposal, &group_key);
-        registry.apply_checkpoint(&checkpoint, &group_key.verifying_key(), &[a]).unwrap();
+        registry.apply_checkpoint(&checkpoint, &group_key.verifying_key(), &[a], &[]).unwrap();
         assert_eq!(registry.checkpoint_epoch(), 1);
         assert!(registry.is_trusted(&a.node_id));
         assert!(!registry.is_trusted(&b.node_id));
@@ -302,7 +290,7 @@ mod tests {
         };
         let bad = QuorumCheckpoint::sign(bad_proposal, &group_key);
         assert!(matches!(
-            registry.apply_checkpoint(&bad, &group_key.verifying_key(), &[a]),
+            registry.apply_checkpoint(&bad, &group_key.verifying_key(), &[a], &[]),
             Err(CheckpointError::TrustedRootMismatch)
         ));
         assert_eq!(registry.checkpoint_epoch(), 1);
@@ -310,7 +298,7 @@ mod tests {
         assert!(!registry.is_trusted(&b.node_id));
 
         assert!(matches!(
-            registry.apply_checkpoint(&checkpoint, &group_key.verifying_key(), &[a]),
+            registry.apply_checkpoint(&checkpoint, &group_key.verifying_key(), &[a], &[]),
             Err(CheckpointError::StaleEpoch { .. })
         ));
     }
