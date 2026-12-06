@@ -74,3 +74,47 @@ controls directly.
 The radio page connects with same-origin `new EventSource("/events")`.
 This assumes the page itself is served through the same reverse-proxy origin.
 Icecast's static file server alone does not provide this reverse-proxy route.
+
+
+## Matrix outbox consumer
+
+The optional worker is at services/radio-adapters/matrix_consumer.py. It polls
+the JSONL journal and maintains its own cursor at
+/var/lib/venice-radio/cursors/matrix.seq. It does not modify Rust records.
+It uses the Matrix Client-Server send API with a deterministic transaction ID
+derived from the outbox event ID, so a retry after a send/ack crash repeats
+the same transaction ID for the same sender device and room endpoint.
+
+### Public event allowlist
+
+Only verified beacon events (station number and bounded label) and commentary
+(text normalized and limited to 500 characters) are forwarded. All other
+event types are intentionally filtered and checkpointed, including FM gate
+telemetry, raw telemetry, identity/device data, and call events. Review privacy
+before adding any event type.
+
+### Configuration and run
+
+Create a dedicated Matrix service account, invite it to one approved room, and
+provide its token through a root-readable environment file or secret manager.
+Never commit credentials. Required variables are MATRIX_HOMESERVER,
+MATRIX_ACCESS_TOKEN, MATRIX_ROOM_ID, and MATRIX_DEVICE_ID. HTTPS is required
+unless MATRIX_ALLOW_INSECURE_HTTP=1 is explicitly set for a trusted LAN test.
+
+Optional path overrides are VENICE_EVENT_JOURNAL, VENICE_MATRIX_CURSOR, and
+VENICE_MATRIX_LOCK. Defaults are the Rust event journal, the matrix.seq cursor
+under the cursors directory, and a process lock under /run/venice-radio.
+The worker uses only Python's standard library:
+
+    python3 services/radio-adapters/matrix_consumer.py
+
+It is single-instance per host via an advisory process lock, retries transient
+failures with exponential backoff, honors Matrix 429 retry hints, and does not
+advance past a failed remote send. HTTP 401/403 pauses for operator correction.
+A successful response must contain event_id before the cursor advances.
+
+This is at-least-once delivery with stable Matrix transaction IDs, not a
+distributed exactly-once guarantee. The journal reader currently scans from
+the beginning; do not truncate or compact the journal during the soak.
+No Matrix server, room, account, token, deployment, or live delivery has been
+provisioned or tested by this change. Matrix remains optional and outbound-only.
