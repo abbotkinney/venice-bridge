@@ -94,6 +94,12 @@ pub trait VeniceClock {
         max_remote_ahead_ms: u64,
     ) -> Result<HlcTimestamp, VeniceClockError>;
 
+    /// Restore a locally persisted HLC watermark. This is trusted local state,
+    /// not a peer timestamp, so it bypasses the remote-future admission bound.
+    fn restore_hlc(&mut self, persisted: HlcTimestamp) -> Result<HlcTimestamp, VeniceClockError> {
+        self.observe_hlc(persisted, u64::MAX)
+    }
+
     fn record_peer_time(
         &mut self,
         observation: PeerTimeObservation,
