@@ -145,16 +145,16 @@ impl Feed {
         let mut feed=Feed::default();
         let mut seen_votes=BTreeSet::new();
         for record in records {
-            match &record.event {
+            match record.event.clone() {
                 BoardEvent::Post{..} => feed.posts.push(record),
-                BoardEvent::Vote{target,actor,value} if post_ids.contains(target) => {
-                    if seen_votes.insert((*target,*actor)) { *feed.votes.entry(*target).or_insert(0)+=*value as i32; }
+                BoardEvent::Vote{target,actor,value} if post_ids.contains(&target) => {
+                    if seen_votes.insert((target,actor)) { *feed.votes.entry(target).or_insert(0)+=value as i32; }
                 }
                 BoardEvent::Reply{target,..} => {
-                    if post_ids.contains(target) { feed.replies.entry(*target).or_default().push(record); }
+                    if post_ids.contains(&target) { feed.replies.entry(target).or_default().push(record); }
                     else { feed.pending_replies.push(record); }
                 }
-                BoardEvent::Resolve{target,status} if post_ids.contains(target) => { feed.resolutions.insert(*target,*status); }
+                BoardEvent::Resolve{target,status} if post_ids.contains(&target) => { feed.resolutions.insert(target,status); }
                 _ => {}
             }
         }
