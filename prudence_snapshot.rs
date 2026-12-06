@@ -351,3 +351,60 @@ impl<'a> Cursor<'a> {
         if self.remaining() == 0 { Ok(()) } else { Err(SnapshotError::Format("trailing bytes")) }
     }
 }
+
+
+#[cfg(test)]
+mod epoch_floor_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "venice-epoch-floor-{}-{nonce}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn epoch_floor_advance_is_persisted_and_reopened() {
+        let dir = unique_temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("floor.bin");
+
+        let mut floor = CheckpointEpochFloor::open_or_init(&path).unwrap();
+        assert_eq!(floor.current(), 0);
+        floor.advance(7).unwrap();
+        assert_eq!(floor.current(), 7);
+
+        let reopened = CheckpointEpochFloor::open_or_init(&path).unwrap();
+        assert_eq!(reopened.current(), 7);
+        assert!(matches!(
+            floor.advance(6),
+            Err(SnapshotError::EpochRollback { floor: 7, snapshot: 6 })
+        ));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_floor_write_does_not_advance_in_memory_or_on_disk() {
+        let dir = unique_temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let durable_path = dir.join("floor.bin");
+        let mut floor = CheckpointEpochFloor::open_or_init(&durable_path).unwrap();
+
+        // Force the atomic rename to fail: the candidate temp file is written
+        // beside this existing directory, and cannot replace the directory.
+        floor.path = dir.clone();
+        assert!(floor.advance(9).is_err());
+        assert_eq!(floor.current(), 0);
+
+        let reopened = CheckpointEpochFloor::open_or_init(&durable_path).unwrap();
+        assert_eq!(reopened.current(), 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
