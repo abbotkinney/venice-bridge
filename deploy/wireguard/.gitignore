@@ -1,0 +1,6 @@
+# Live WireGuard configuration and private material
+wg0.conf
+peer-*.conf
+*.key
+privatekey
+presharedkey
