@@ -2,7 +2,9 @@
 // One node's relay brain: dedup, TTL forwarding, store-and-forward, INV/REQ gossip.
 // No globals and no JNI in here, so the tests can run many nodes in one process.
 
-use crate::store::Store;\nuse crate::types::{has_dst, keep_for, stores};\npub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE};
+use crate::store::Store;
+use crate::types::{has_dst, keep_for, stores};
+pub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,18 +22,6 @@ const SEEN_CAP: usize = 20_000;
 const INV_MAX: usize = 100; // ids advertised per connect
 const REQ_MAX: usize = 50; // frames sent per REQ
 const REQ_BYTES: usize = 64 * 1024; // byte budget per REQ (voice notes are big)
-const KEEP_SECS: i64 = 24 * 3600; // MSG, ACK, VNOTE
-const KEEP_SOS_SECS: i64 = 72 * 3600;
-
-pub(crate) const T_HELLO: u8 = 0;
-pub(crate) const T_MSG: u8 = 1;
-pub(crate) const T_ACK: u8 = 2;
-pub(crate) const T_SOS: u8 = 3;
-pub(crate) const T_INV: u8 = 4;
-pub(crate) const T_REQ: u8 = 5;
-// 6 and 7 are reserved
-pub(crate) const T_VNOTE: u8 = 8;
-
 // ---------------------------------------------------------------- helpers
 
 pub(crate) fn now_secs() -> i64 {
@@ -69,10 +59,6 @@ pub(crate) struct Parsed<'a> {
     pub src: u32,
     pub dst: u32, // 0 for frames that have no destination
     pub payload: &'a [u8],
-}
-
-fn has_dst(ftype: u8) -> bool {
-    matches!(ftype, T_MSG | T_ACK | T_VNOTE)
 }
 
 pub(crate) fn parse(f: &[u8]) -> Option<Parsed<'_>> {
@@ -135,18 +121,6 @@ fn send_event(peer: u64, frame: &[u8]) -> Vec<u8> {
     v.extend_from_slice(&peer.to_be_bytes());
     v.extend_from_slice(frame);
     v
-}
-
-fn stores(ftype: u8) -> bool {
-    matches!(ftype, T_MSG | T_ACK | T_SOS | T_VNOTE)
-}
-
-fn keep_for(ftype: u8) -> i64 {
-    if ftype == T_SOS {
-        KEEP_SOS_SECS
-    } else {
-        KEEP_SECS
-    }
 }
 
 // ---------------------------------------------------------------- one node
@@ -299,7 +273,6 @@ mod tests {
 
     const MSG: u8 = T_MSG;
     const SOS: u8 = T_SOS;
-    const VOICE: u8 = 6; // reserved type: relayed, never stored
 
     fn frame(ftype: u8, id: u64, ttl: u8) -> Vec<u8> {
         build(ftype, 0, ttl, id, 0, b"hello")
