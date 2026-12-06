@@ -2,7 +2,11 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::env;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,6 +18,9 @@ const RUST_IPC_SOCK: &str = "/run/venice-radio/rust_bus.sock";
 const WEB_BIN_TMP: &str = "/usr/share/icecast2/web/.np.bin.tmp";
 const WEB_BIN_OUT: &str = "/usr/share/icecast2/web/np.bin";
 const MIN_HMAC_KEY_BYTES: usize = 32;
+const TELEMETRY_SOCK: &str = "/run/venice-radio/telemetry.sock";
+const EVENTS_BIND: &str = "0.0.0.0:8781";
+type EventHub = Arc<Mutex<Vec<mpsc::Sender<String>>>>;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,8 +124,180 @@ fn decode_hex_key(encoded: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> 
     Ok(key)
 }
 
+
+fn publish_event(hub: &EventHub, payload: String) {
+    if let Ok(mut subscribers) = hub.lock() {
+        subscribers.retain(|tx| tx.send(payload.clone()).is_ok());
+    }
+}
+
+fn json_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 8);
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body.as_bytes());
+    let _ = stream.flush();
+}
+
+fn handle_http(mut stream: TcpStream, hub: EventHub) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(20)))?;
+    let peer = stream.peer_addr()?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line)?;
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+
+    if method == "GET" && path == "/events" {
+        stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\nX-Accel-Buffering: no\r\n\r\n",
+        )?;
+        stream.flush()?;
+        let (tx, rx) = mpsc::channel();
+        if let Ok(mut subscribers) = hub.lock() {
+            subscribers.push(tx);
+        }
+        loop {
+            match rx.recv_timeout(Duration::from_secs(15)) {
+                Ok(event) => {
+                    if stream.write_all(format!("data: {event}\n\n").as_bytes()).is_err() {
+                        break;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if stream.write_all(b": keepalive\n\n").is_err() {
+                        break;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if stream.flush().is_err() {
+                break;
+            }
+        }
+        return Ok(());
+    }
+
+    if method == "GET" && path == "/health" {
+        write_response(&mut stream, "200 OK", "application/json", r#"{"status":"ok","events":"sse"}"#);
+        return Ok(());
+    }
+
+    // Only local services may submit AI captions. Public clients can read telemetry.
+    if method == "POST" && path == "/commentary" && peer.ip().is_loopback() {
+        if content_length == 0 || content_length > 2000 {
+            write_response(&mut stream, "413 Payload Too Large", "text/plain", "commentary must be 1-2000 bytes");
+            return Ok(());
+        }
+        let mut body = vec![0u8; content_length];
+        reader.read_exact(&mut body)?;
+        let caption = String::from_utf8_lossy(&body).trim().to_owned();
+        if caption.is_empty() {
+            write_response(&mut stream, "400 Bad Request", "text/plain", "empty commentary");
+            return Ok(());
+        }
+        let event = format!(r#"{{"type":"commentary","text":"{}"}}"#, json_escape(&caption));
+        publish_event(&hub, event);
+        write_response(&mut stream, "202 Accepted", "application/json", r#"{"accepted":true}"#);
+        return Ok(());
+    }
+
+    write_response(&mut stream, "404 Not Found", "text/plain", "not found");
+    Ok(())
+}
+
+fn start_event_server(hub: EventHub) {
+    thread::spawn(move || {
+        let listener = match TcpListener::bind(EVENTS_BIND) {
+            Ok(listener) => listener,
+            Err(err) => {
+                eprintln!("[RUST-BUS] SSE listener failed: {err}");
+                return;
+            }
+        };
+        println!("[RUST-BUS] SSE telemetry listening on {EVENTS_BIND}");
+        for incoming in listener.incoming() {
+            match incoming {
+                Ok(stream) => {
+                    let client_hub = Arc::clone(&hub);
+                    thread::spawn(move || {
+                        if let Err(err) = handle_http(stream, client_hub) {
+                            eprintln!("[RUST-BUS] HTTP client ended: {err}");
+                        }
+                    });
+                }
+                Err(err) => eprintln!("[RUST-BUS] HTTP accept error: {err}"),
+            }
+        }
+    });
+}
+
+fn start_telemetry_socket(hub: EventHub) -> io::Result<()> {
+    if Path::new(TELEMETRY_SOCK).exists() {
+        fs::remove_file(TELEMETRY_SOCK)?;
+    }
+    let socket = UnixDatagram::bind(TELEMETRY_SOCK)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(TELEMETRY_SOCK, fs::Permissions::from_mode(0o660))?;
+    }
+    thread::spawn(move || {
+        let mut buf = [0u8; 2048];
+        loop {
+            match socket.recv(&mut buf) {
+                Ok(len) if len > 1 && buf[0] == b'{' && buf[len - 1] == b'}' => {
+                    let payload = String::from_utf8_lossy(&buf[..len]).to_string();
+                    if !payload.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\r' && ch != '\t') {
+                        publish_event(&hub, payload);
+                    }
+                }
+                Ok(_) => eprintln!("[RUST-BUS] Dropped malformed telemetry datagram"),
+                Err(err) => eprintln!("[RUST-BUS] Telemetry socket error: {err}"),
+            }
+        }
+    });
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shared_secret = load_shared_secret()?;
+    fs::create_dir_all("/run/venice-radio")?;
+    let events: EventHub = Arc::new(Mutex::new(Vec::new()));
+    start_event_server(Arc::clone(&events));
+    start_telemetry_socket(Arc::clone(&events))?;
 
     if Path::new(RUST_IPC_SOCK).exists() {
         fs::remove_file(RUST_IPC_SOCK)?;
@@ -134,6 +313,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         match NowPlayingBeacon::from_bytes_verified(&buf, &shared_secret) {
             Ok(beacon) => {
+                let rev = u16::from_be_bytes(beacon.catalog_rev);
+                let station = u16::from_be_bytes(beacon.station_id);
+                let label = json_escape(beacon.label_str());
+                let hash_hex = beacon.content_hash.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                publish_event(&events, format!(
+                    r#"{{"type":"beacon","station_id":{},"revision":{},"label":"{}","hash":"{}","verified":true,"rssi_dbm":null,"received_at":{}}}"#,
+                    station, rev, label, hash_hex,
+                    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+                ));
                 let rev = u16::from_be_bytes(beacon.catalog_rev);
                 let station = u16::from_be_bytes(beacon.station_id);
                 println!(
