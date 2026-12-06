@@ -1,23 +1,44 @@
+import hashlib
 import hmac
-import time
+import os
 import socket
 import struct
-import hashlib
-import serial
+import time
 
 SERIAL_PORT = "/dev/ttyACM1"
 BAUD_RATE = 115200
 RUST_IPC_SOCK = "/run/venice-radio/rust_bus.sock"
-SHARED_SECRET = b"venice-tag-binary-secret-key"
+HMAC_KEY_ENV = "VENICE_RADIO_HMAC_KEY_HEX"
+HMAC_KEY_BYTES = 32
 
 seen_revs = {}
 
 
-def verify_and_decode(frame: bytes):
+def load_shared_secret(environ=None) -> bytes:
+    """Load a 256-bit HMAC key from the process environment; never use a default."""
+    env = os.environ if environ is None else environ
+    value = env.get(HMAC_KEY_ENV)
+    if value is None:
+        raise RuntimeError(f"Required environment variable {HMAC_KEY_ENV} is not set")
+    value = value.strip()
+    if len(value) != HMAC_KEY_BYTES * 2:
+        raise RuntimeError(f"{HMAC_KEY_ENV} must contain exactly 64 hexadecimal characters")
+    try:
+        secret = bytes.fromhex(value)
+    except ValueError as exc:
+        raise RuntimeError(f"{HMAC_KEY_ENV} must be hexadecimal") from exc
+    if len(secret) != HMAC_KEY_BYTES:
+        raise RuntimeError(f"{HMAC_KEY_ENV} must decode to exactly 32 bytes")
+    return secret
+
+
+def verify_and_decode(frame: bytes, shared_secret: bytes):
+    if len(shared_secret) != HMAC_KEY_BYTES:
+        raise ValueError("shared_secret must be exactly 32 bytes")
     if len(frame) != 64 or frame[:2] != b"VT" or frame[2] != 0x11:
         return None
 
-    expected_mac = hmac.new(SHARED_SECRET, frame[:48], hashlib.sha256).digest()[:16]
+    expected_mac = hmac.new(shared_secret, frame[:48], hashlib.sha256).digest()[:16]
     if not hmac.compare_digest(expected_mac, frame[48:64]):
         return None
 
@@ -25,7 +46,8 @@ def verify_and_decode(frame: bytes):
         "!2sBBHH8sII24s", frame[:48]
     )
 
-    if int(time.time()) > expires_at:
+    now = int(time.time())
+    if issued_at > now or now > expires_at:
         return None
 
     label = raw_label.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
@@ -39,6 +61,11 @@ def verify_and_decode(frame: bytes):
 
 
 def main():
+    # Import serial only in the executable path so the decoder can be unit-tested
+    # without requiring hardware or pyserial.
+    import serial
+
+    shared_secret = load_shared_secret()
     ser = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=0.2)
     ipc = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
@@ -55,7 +82,7 @@ def main():
             continue
 
         frame = b"VT" + rest
-        meta = verify_and_decode(frame)
+        meta = verify_and_decode(frame, shared_secret)
         if not meta:
             continue
 
