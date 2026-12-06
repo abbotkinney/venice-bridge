@@ -1222,6 +1222,73 @@ mod tests {
         [n; 32]
     }
 
+    #[test]
+    fn membership_accessors_partition_and_enumerate_deterministically() {
+        let keys = [
+            SigningKey::from_bytes(&[71; 32]),
+            SigningKey::from_bytes(&[72; 32]),
+            SigningKey::from_bytes(&[73; 32]),
+        ];
+        let enrollments: Vec<_> = keys
+            .iter()
+            .map(|key| Enrollment::from_public_key(key.verifying_key().to_bytes()))
+            .collect();
+
+        let mut membership = MembershipRegistry::default();
+        for enrollment in &enrollments {
+            membership.enroll(*enrollment).unwrap();
+        }
+        membership.mark_trusted(enrollments[1].node_id).unwrap();
+
+        let trusted: Vec<_> = membership
+            .trusted_enrollments()
+            .map(|e| e.node_id)
+            .collect();
+        let untrusted: Vec<_> = membership
+            .untrusted_enrollments()
+            .map(|e| e.node_id)
+            .collect();
+        let all: Vec<_> = membership.all_enrollments().map(|e| e.node_id).collect();
+
+        assert_eq!(trusted, vec![enrollments[1].node_id]);
+        assert_eq!(untrusted.len(), 2);
+        assert!(untrusted.contains(&enrollments[0].node_id));
+        assert!(untrusted.contains(&enrollments[2].node_id));
+        assert_eq!(all.len(), 3);
+        assert!(all.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(trusted.len() + untrusted.len(), all.len());
+    }
+
+    #[test]
+    fn evidence_store_accessor_returns_all_receipts_in_id_order() {
+        let issuer_a = SigningKey::from_bytes(&[81; 32]);
+        let issuer_b = SigningKey::from_bytes(&[82; 32]);
+        let issuer_a_id = node_id_from_ed25519_public_key(
+            &issuer_a.verifying_key().to_bytes(),
+        );
+        let issuer_b_id = node_id_from_ed25519_public_key(
+            &issuer_b.verifying_key().to_bytes(),
+        );
+        let mut store = EvidenceStore::default();
+
+        let receipt_a = EvidenceReceipt::sign(
+            issuer_a_id, node(9), subject(1), ActionKind::Forwarded,
+            ActionResult::Success, subject(11), &issuer_a,
+        );
+        let receipt_b = EvidenceReceipt::sign(
+            issuer_b_id, node(9), subject(2), ActionKind::Forwarded,
+            ActionResult::Success, subject(12), &issuer_b,
+        );
+        let id_a = store.insert(receipt_a);
+        let id_b = store.insert(receipt_b);
+
+        let ids: Vec<_> = store.all_receipts().map(EvidenceReceipt::receipt_id).collect();
+        let mut expected = vec![id_a, id_b];
+        expected.sort();
+        assert_eq!(ids, expected);
+        assert_eq!(ids.len(), 2);
+    }
+
     fn post(
         author: NodeId,
         previous_hash: Hash32,
