@@ -2069,3 +2069,5 @@ mod tests {
         assert_eq!(f.verify(&s), Err(EvidenceError::AuthorNotEnrolled));
     }
 }
+
+pub mod memory_transport;
