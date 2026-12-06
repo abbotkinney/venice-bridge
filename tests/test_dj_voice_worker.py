@@ -22,7 +22,7 @@ class DJVoiceWorkerTests(unittest.TestCase):
         prompt = make_prompt("Artist", "Track")
         self.assertIn("Artist: Artist", prompt)
         self.assertIn("Track: Track", prompt)
-        self.assertIn("do not invent facts", prompt)
+        self.assertIn("Do not invent facts", prompt)
 
     def test_only_explicit_loopback_endpoint(self):
         self.assertEqual(require_loopback_url("http://127.0.0.1:11434/api/generate"),
