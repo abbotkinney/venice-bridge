@@ -1,0 +1,337 @@
+//! Four-way clock contract for Venice Bridge.
+//!
+//! The clock separates four different notions of time:
+//! 1. An estimated UTC wall clock, including its uncertainty and trust status.
+//! 2. Monotonic elapsed time for local deadlines and retry intervals.
+//! 3. HLC timestamps for causal ordering.
+//! 4. Bounded peer-time observations, which are advisory and never become the
+//!    local wall clock or an authority for expiry decisions.
+//!
+//! An operational time service (for example, Chrony/NTS) should feed the wall
+//! estimate into this abstraction. This module does not run a time daemon,
+//! perform NTS authentication, or infer that a wall clock is authenticated.
+//!
+//! `boot_id` belongs to the operational monotonic-clock domain. It is
+//! intentionally not modeled as a fifth clock here.
+
+use crate::{ClockError, HlcClock, HlcTimestamp, NodeId};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// Whether the upstream wall-clock estimate has been authenticated by the
+/// operational time service. This is metadata, not a claim made by this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallClockTrust {
+    Unverified,
+    Authenticated,
+}
+
+/// A UTC estimate. `uncertainty_ms` is an error bound supplied by the
+/// operational clock provider; consumers must not silently treat this as exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WallTimeEstimate {
+    pub unix_epoch_ms: u64,
+    pub uncertainty_ms: u64,
+    pub trust: WallClockTrust,
+}
+
+impl WallTimeEstimate {
+    pub const fn unverified(unix_epoch_ms: u64, uncertainty_ms: u64) -> Self {
+        Self {
+            unix_epoch_ms,
+            uncertainty_ms,
+            trust: WallClockTrust::Unverified,
+        }
+    }
+
+    pub const fn authenticated(unix_epoch_ms: u64, uncertainty_ms: u64) -> Self {
+        Self {
+            unix_epoch_ms,
+            uncertainty_ms,
+            trust: WallClockTrust::Authenticated,
+        }
+    }
+}
+
+/// A peer's claimed offset from this node's UTC estimate. Positive means the
+/// peer claims to be ahead. This observation is advisory only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerTimeObservation {
+    pub peer: NodeId,
+    pub offset_ms: i64,
+    pub uncertainty_ms: u64,
+    pub observed_at: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VeniceClockError {
+    Hlc(ClockError),
+    PeerOffsetOutOfBounds { offset_ms: i64, maximum_ms: u64 },
+    ObservationFromFuture,
+    StalePeerObservation,
+}
+
+impl From<ClockError> for VeniceClockError {
+    fn from(value: ClockError) -> Self {
+        Self::Hlc(value)
+    }
+}
+
+/// Shared clock API used by node runtime, ledger, and deterministic tests.
+///
+/// Implementations must keep monotonic time nondecreasing. Peer observations
+/// must remain bounded and must never directly alter the wall estimate.
+pub trait VeniceClock {
+    fn wall_time(&self) -> WallTimeEstimate;
+    fn monotonic_now(&self) -> Duration;
+    fn hlc_now(&self) -> HlcTimestamp;
+
+    fn tick(&mut self) -> Result<HlcTimestamp, VeniceClockError>;
+
+    fn observe_hlc(
+        &mut self,
+        remote: HlcTimestamp,
+        max_remote_ahead_ms: u64,
+    ) -> Result<HlcTimestamp, VeniceClockError>;
+
+    fn record_peer_time(
+        &mut self,
+        observation: PeerTimeObservation,
+        maximum_absolute_offset_ms: u64,
+    ) -> Result<(), VeniceClockError>;
+
+    fn peer_time(&self, peer: &NodeId) -> Option<&PeerTimeObservation>;
+
+    fn wall_now_ms(&self) -> u64 {
+        self.wall_time().unix_epoch_ms
+    }
+}
+
+/// Deterministic clock for tests and simulation.
+///
+/// Wall and monotonic time can be advanced independently to model wall-clock
+/// jumps, drift, suspend/resume, and partitions. HLC behavior remains the
+/// production `HlcClock` implementation.
+#[derive(Debug, Clone)]
+pub struct SimulatedClock {
+    wall: WallTimeEstimate,
+    monotonic: Duration,
+    hlc: HlcClock,
+    peer_observations: BTreeMap<NodeId, PeerTimeObservation>,
+}
+
+impl SimulatedClock {
+    pub fn new(unix_epoch_ms: u64) -> Self {
+        Self::with_wall_time(WallTimeEstimate::unverified(unix_epoch_ms, 0))
+    }
+
+    pub fn with_wall_time(wall: WallTimeEstimate) -> Self {
+        Self {
+            wall,
+            monotonic: Duration::ZERO,
+            hlc: HlcClock::default(),
+            peer_observations: BTreeMap::new(),
+        }
+    }
+
+    pub fn set_wall_time(&mut self, wall: WallTimeEstimate) {
+        self.wall = wall;
+    }
+
+    /// Advance only monotonic time. Useful for modeling a wall clock that is
+    /// stalled or moving at a different rate.
+    pub fn advance_monotonic(&mut self, elapsed: Duration) {
+        self.monotonic = self.monotonic.saturating_add(elapsed);
+    }
+
+    /// Advance only UTC wall time. This can move backwards to simulate NTP
+    /// correction or a bad wall-clock step; monotonic time is unaffected.
+    pub fn advance_wall_ms(&mut self, delta_ms: i64) {
+        self.wall.unix_epoch_ms = if delta_ms >= 0 {
+            self.wall.unix_epoch_ms.saturating_add(delta_ms as u64)
+        } else {
+            self.wall.unix_epoch_ms.saturating_sub(delta_ms.unsigned_abs())
+        };
+    }
+
+    /// Advance both clocks by the same elapsed duration.
+    pub fn advance(&mut self, elapsed: Duration) {
+        self.advance_monotonic(elapsed);
+        let millis = elapsed.as_millis().min(u64::MAX as u128) as u64;
+        self.wall.unix_epoch_ms = self.wall.unix_epoch_ms.saturating_add(millis);
+    }
+
+    pub fn set_hlc(&mut self, timestamp: HlcTimestamp) {
+        self.hlc = HlcClock::from_timestamp(timestamp);
+    }
+
+    pub fn peer_observations(&self) -> &BTreeMap<NodeId, PeerTimeObservation> {
+        &self.peer_observations
+    }
+}
+
+impl Default for SimulatedClock {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
+impl VeniceClock for SimulatedClock {
+    fn wall_time(&self) -> WallTimeEstimate {
+        self.wall
+    }
+
+    fn monotonic_now(&self) -> Duration {
+        self.monotonic
+    }
+
+    fn hlc_now(&self) -> HlcTimestamp {
+        self.hlc.now()
+    }
+
+    fn tick(&mut self) -> Result<HlcTimestamp, VeniceClockError> {
+        Ok(self.hlc.tick(self.wall.unix_epoch_ms)?)
+    }
+
+    fn observe_hlc(
+        &mut self,
+        remote: HlcTimestamp,
+        max_remote_ahead_ms: u64,
+    ) -> Result<HlcTimestamp, VeniceClockError> {
+        Ok(self.hlc.observe_bounded(
+            remote,
+            self.wall.unix_epoch_ms,
+            max_remote_ahead_ms,
+        )?)
+    }
+
+    fn record_peer_time(
+        &mut self,
+        observation: PeerTimeObservation,
+        maximum_absolute_offset_ms: u64,
+    ) -> Result<(), VeniceClockError> {
+        if observation.offset_ms.unsigned_abs() > maximum_absolute_offset_ms {
+            return Err(VeniceClockError::PeerOffsetOutOfBounds {
+                offset_ms: observation.offset_ms,
+                maximum_ms: maximum_absolute_offset_ms,
+            });
+        }
+        if observation.observed_at > self.monotonic {
+            return Err(VeniceClockError::ObservationFromFuture);
+        }
+        if let Some(previous) = self.peer_observations.get(&observation.peer) {
+            if observation.observed_at < previous.observed_at {
+                return Err(VeniceClockError::StalePeerObservation);
+            }
+        }
+        self.peer_observations.insert(observation.peer, observation);
+        Ok(())
+    }
+
+    fn peer_time(&self, peer: &NodeId) -> Option<&PeerTimeObservation> {
+        self.peer_observations.get(peer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monotonic_time_is_independent_of_wall_clock_steps() {
+        let mut clock = SimulatedClock::new(10_000);
+        clock.advance_monotonic(Duration::from_secs(3));
+        clock.advance_wall_ms(-5_000);
+
+        assert_eq!(clock.monotonic_now(), Duration::from_secs(3));
+        assert_eq!(clock.wall_now_ms(), 5_000);
+    }
+
+    #[test]
+    fn hlc_does_not_move_backwards_when_wall_clock_rolls_back() {
+        let mut clock = SimulatedClock::new(10_000);
+        let first = clock.tick().unwrap();
+        clock.advance_wall_ms(-9_000);
+        let second = clock.tick().unwrap();
+
+        assert!(second > first);
+        assert_eq!(second.physical_ms, first.physical_ms);
+    }
+
+    #[test]
+    fn remote_hlc_is_bounded_by_local_wall_estimate() {
+        let mut clock = SimulatedClock::new(1_000);
+        let remote = HlcTimestamp {
+            physical_ms: 5_001,
+            logical: 0,
+        };
+
+        assert_eq!(
+            clock.observe_hlc(remote, 4_000),
+            Err(VeniceClockError::Hlc(ClockError::RemoteTooFarAhead {
+                remote: 5_001,
+                limit: 5_000,
+            }))
+        );
+    }
+
+    #[test]
+    fn peer_observations_are_bounded_and_do_not_change_wall_time() {
+        let mut clock = SimulatedClock::new(20_000);
+        let peer = [7; 16];
+        let observation = PeerTimeObservation {
+            peer,
+            offset_ms: 250,
+            uncertainty_ms: 20,
+            observed_at: Duration::ZERO,
+        };
+
+        clock.record_peer_time(observation, 500).unwrap();
+        assert_eq!(clock.peer_time(&peer), Some(&observation));
+        assert_eq!(clock.wall_now_ms(), 20_000);
+
+        let excessive = PeerTimeObservation {
+            offset_ms: 501,
+            ..observation
+        };
+        assert_eq!(
+            clock.record_peer_time(excessive, 500),
+            Err(VeniceClockError::PeerOffsetOutOfBounds {
+                offset_ms: 501,
+                maximum_ms: 500,
+            })
+        );
+    }
+
+    #[test]
+    fn peer_observations_cannot_arrive_from_the_future_or_replace_newer_data() {
+        let mut clock = SimulatedClock::new(1_000);
+        let peer = [9; 16];
+        let newer = PeerTimeObservation {
+            peer,
+            offset_ms: 10,
+            uncertainty_ms: 2,
+            observed_at: Duration::from_secs(2),
+        };
+        clock.advance_monotonic(Duration::from_secs(2));
+        clock.record_peer_time(newer, 100).unwrap();
+
+        let older = PeerTimeObservation {
+            observed_at: Duration::from_secs(1),
+            ..newer
+        };
+        assert_eq!(
+            clock.record_peer_time(older, 100),
+            Err(VeniceClockError::StalePeerObservation)
+        );
+
+        let future = PeerTimeObservation {
+            observed_at: Duration::from_secs(3),
+            ..newer
+        };
+        assert_eq!(
+            clock.record_peer_time(future, 100),
+            Err(VeniceClockError::ObservationFromFuture)
+        );
+    }
+}
