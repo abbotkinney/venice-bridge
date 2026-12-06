@@ -21,6 +21,9 @@ jobs:
     name: Format, compile, and test
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git object format for this repository
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Check out triggering commit
         uses: actions/checkout@v4
         with:
