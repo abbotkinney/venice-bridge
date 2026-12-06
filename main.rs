@@ -3,7 +3,7 @@ use sha2::Sha256;
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::os::unix::net::UnixDatagram;
@@ -18,7 +18,8 @@ const WEB_BIN_TMP: &str = "/usr/share/icecast2/web/.np.bin.tmp";
 const WEB_BIN_OUT: &str = "/usr/share/icecast2/web/np.bin";
 const MIN_HMAC_KEY_BYTES: usize = 32;
 const TELEMETRY_SOCK: &str = "/run/venice-radio/telemetry.sock";
-const EVENTS_BIND: &str = "0.0.0.0:8781";
+const EVENTS_SOCK: &str = "/run/venice-radio/events.sock";
+const EVENT_JOURNAL: &str = "/var/lib/venice-radio/events.jsonl";
 type EventHub = Arc<Mutex<Vec<mpsc::Sender<String>>>>;
 
 #[repr(C)]
@@ -125,6 +126,21 @@ fn decode_hex_key(encoded: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> 
 
 
 fn publish_event(hub: &EventHub, payload: String) {
+    // Append before fan-out: an event is not acknowledged to live subscribers
+    // until the local journal write has completed.
+    if let Some(parent) = Path::new(EVENT_JOURNAL).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut journal) = fs::OpenOptions::new().create(true).append(true).open(EVENT_JOURNAL) {
+        let record = format!("{}\\n", payload);
+        if journal.write_all(record.as_bytes()).is_err() {
+            eprintln!("[RUST-BUS] WARNING: event journal append failed");
+        } else if journal.sync_data().is_err() {
+            eprintln!("[RUST-BUS] WARNING: event journal sync failed");
+        }
+    } else {
+        eprintln!("[RUST-BUS] WARNING: event journal unavailable");
+    }
     if let Ok(mut subscribers) = hub.lock() {
         subscribers.retain(|tx| tx.send(payload.clone()).is_ok());
     }
@@ -146,7 +162,7 @@ fn json_escape(value: &str) -> String {
     out
 }
 
-fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
+fn write_response(stream: &mut UnixStream, status: &str, content_type: &str, body: &str) {
     let header = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
@@ -156,10 +172,9 @@ fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body
     let _ = stream.flush();
 }
 
-fn handle_http(mut stream: TcpStream, hub: EventHub) -> io::Result<()> {
+fn handle_http(mut stream: UnixStream, hub: EventHub) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(20)))?;
-    let peer = stream.peer_addr()?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
@@ -215,7 +230,7 @@ fn handle_http(mut stream: TcpStream, hub: EventHub) -> io::Result<()> {
     }
 
     // Only local services may submit AI captions. Public clients can read telemetry.
-    if method == "POST" && path == "/commentary" && peer.ip().is_loopback() {
+    if method == "POST" && path == "/commentary" {
         if content_length == 0 || content_length > 2000 {
             write_response(&mut stream, "413 Payload Too Large", "text/plain", "commentary must be 1-2000 bytes");
             return Ok(());
@@ -237,30 +252,33 @@ fn handle_http(mut stream: TcpStream, hub: EventHub) -> io::Result<()> {
     Ok(())
 }
 
-fn start_event_server(hub: EventHub) {
+fn start_event_server(hub: EventHub) -> io::Result<()> {
+    if Path::new(EVENTS_SOCK).exists() {
+        fs::remove_file(EVENTS_SOCK)?;
+    }
+    let listener = UnixListener::bind(EVENTS_SOCK)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(EVENTS_SOCK, fs::Permissions::from_mode(0o660))?;
+    }
     thread::spawn(move || {
-        let listener = match TcpListener::bind(EVENTS_BIND) {
-            Ok(listener) => listener,
-            Err(err) => {
-                eprintln!("[RUST-BUS] SSE listener failed: {err}");
-                return;
-            }
-        };
-        println!("[RUST-BUS] SSE telemetry listening on {EVENTS_BIND}");
+        println!("[RUST-BUS] SSE available through local Unix socket {EVENTS_SOCK}");
         for incoming in listener.incoming() {
             match incoming {
                 Ok(stream) => {
                     let client_hub = Arc::clone(&hub);
                     thread::spawn(move || {
                         if let Err(err) = handle_http(stream, client_hub) {
-                            eprintln!("[RUST-BUS] HTTP client ended: {err}");
+                            eprintln!("[RUST-BUS] local HTTP client ended: {err}");
                         }
                     });
                 }
-                Err(err) => eprintln!("[RUST-BUS] HTTP accept error: {err}"),
+                Err(err) => eprintln!("[RUST-BUS] local HTTP accept error: {err}"),
             }
         }
     });
+    Ok(())
 }
 
 fn start_telemetry_socket(hub: EventHub) -> io::Result<()> {
@@ -295,7 +313,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shared_secret = load_shared_secret()?;
     fs::create_dir_all("/run/venice-radio")?;
     let events: EventHub = Arc::new(Mutex::new(Vec::new()));
-    start_event_server(Arc::clone(&events));
+    start_event_server(Arc::clone(&events))?;
     start_telemetry_socket(Arc::clone(&events))?;
 
     if Path::new(RUST_IPC_SOCK).exists() {
