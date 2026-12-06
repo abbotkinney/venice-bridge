@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-workspace-\${{ github.ref }}
+  group: rust-workspace-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +27,6 @@ jobs:
       - name: Check out triggering commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -47,10 +46,10 @@ jobs:
       - name: Verify formatting of changed Rust files
         shell: bash
         run: |
-          if [[ "\${{ github.event_name }}" == "pull_request" ]]; then
-            BASE="\${{ github.event.pull_request.base.sha }}"
-          elif [[ -n "\${{ github.event.before }}" && "\${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
-            BASE="\${{ github.event.before }}"
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          elif [[ -n "${{ github.event.before }}" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            BASE="${{ github.event.before }}"
           else
             echo "No comparison base available; checking all tracked Rust files."
             mapfile -t FILES < <(git ls-files '*.rs')
