@@ -199,8 +199,9 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
             return Err(SnapshotError::Format("checkpoint ledger root does not match admitted posts"));
         }
 
-        membership.apply_checkpoint(&checkpoint, quorum_key, &trusted_candidates)
-            .map_err(SnapshotError::Checkpoint)?;
+        membership.apply_checkpoint_with_ledger(
+            &checkpoint, quorum_key, &trusted_candidates, &admitted_posts,
+        ).map_err(SnapshotError::Checkpoint)?;
         // Advance the durable anti-rollback floor only after every checkpoint,
         // membership, post, and ledger-root check has succeeded.
         epoch_floor.advance(checkpoint.epoch)?;
