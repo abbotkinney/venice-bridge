@@ -2273,4 +2273,37 @@ mod glue_accessor_tests {
         let ids: BTreeSet<_> = evidence.all_receipts().map(EvidenceReceipt::receipt_id).collect();
         assert_eq!(ids, BTreeSet::from([first_id, second_id]));
     }
+
+
+    #[test]
+    fn verified_action_exposes_claim_data_read_only() {
+        let author_key = SigningKey::from_bytes(&[211; 32]);
+        let witness_key = SigningKey::from_bytes(&[212; 32]);
+        let author = Enrollment::from_public_key(author_key.verifying_key().to_bytes());
+        let witness = Enrollment::from_public_key(witness_key.verifying_key().to_bytes());
+        let mut membership = MembershipRegistry::default();
+        membership.enroll(author).unwrap();
+        membership.enroll(witness).unwrap();
+        membership.mark_trusted(witness.node_id).unwrap();
+        let mut evidence = EvidenceStore::default();
+        let receipt = EvidenceReceipt::sign(
+            witness.node_id, author.node_id, [50; 32],
+            ActionKind::CustodyPersisted, ActionResult::Success, [51; 32], &witness_key,
+        );
+        let receipt_id = evidence.insert(receipt);
+        let mut post = PrudencePost {
+            version: 1, author: author.node_id, previous_hash: [0; 32], seq: 0,
+            hlc: HlcTimestamp { physical_ms: 1, logical: 0 }, wall_time_hint_ms: 1,
+            action: ActionKind::CustodyPersisted, subject_hash: [50; 32], policy_version: 1,
+            evidence_hashes: vec![receipt_id], result: ActionResult::Success,
+        };
+        post.validate_size().unwrap();
+        let signed = SignedPost::sign(post, &author_key);
+        let verified = verify_action_for_points(&signed, &membership, &evidence).unwrap();
+        assert_eq!(*verified.post_id(), signed.post.post_id());
+        assert_eq!(*verified.author(), author.node_id);
+        assert_eq!(verified.action(), ActionKind::CustodyPersisted);
+        assert_eq!(*verified.subject_hash(), [50; 32]);
+        assert_eq!(verified.evidence_ids(), &[receipt_id]);
+    }
 }
