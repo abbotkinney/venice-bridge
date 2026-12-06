@@ -101,6 +101,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mesh_event_pump_gossips_between_independent_nodes() {
+        use crate::mesh::{build, Mesh, T_SOS};
+
+        let network = MemoryNetwork::new(16 * 1024);
+        let mut mesh_a = Mesh::default();
+        let mut mesh_b = Mesh::default();
+        let mut endpoint_a = network.endpoint(10);
+        let mut endpoint_b = network.endpoint(20);
+        network.connect(10, 20);
+
+        // First pump discovers peers and exchanges INV/REQ control frames.
+        mesh_a.pump_transport(&mut endpoint_a).unwrap();
+        mesh_b.pump_transport(&mut endpoint_b).unwrap();
+        mesh_a.pump_transport(&mut endpoint_a).unwrap();
+        mesh_b.pump_transport(&mut endpoint_b).unwrap();
+
+        let event = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 1, 0, b"test sos");
+        mesh_a.send_local(&event);
+        mesh_a.pump_transport(&mut endpoint_a).unwrap();
+        mesh_b.pump_transport(&mut endpoint_b).unwrap();
+
+        assert_eq!(mesh_b.pop_delivered(), Some(event));
+    }
+
+    #[test]
+    fn mesh_transport_pump_observes_link_removal() {
+        use crate::mesh::Mesh;
+        let network = MemoryNetwork::new(1024);
+        let mut mesh = Mesh::default();
+        let mut endpoint = network.endpoint(1);
+        let _peer = network.endpoint(2);
+        network.connect(1, 2);
+        mesh.pump_transport(&mut endpoint).unwrap();
+        assert!(mesh.peers.contains(&2));
+        network.disconnect(1, 2);
+        mesh.pump_transport(&mut endpoint).unwrap();
+        assert!(!mesh.peers.contains(&2));
+    }
+
+    #[test]
     fn endpoints_exchange_frames_fifo_with_explicit_peer_identity() {
         let network = MemoryNetwork::new(256);
         let mut a = network.endpoint(1);
