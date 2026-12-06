@@ -602,12 +602,39 @@ impl EvidenceStore {
 /// straight to `PointLedger::award_verified`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedPrudenceAction {
-    pub post_id: Hash32,
-    pub author: NodeId,
-    pub action: ActionKind,
-    pub subject_hash: Hash32,
-    pub evidence_ids: Vec<Hash32>,
+    post_id: Hash32,
+    author: NodeId,
+    action: ActionKind,
+    subject_hash: Hash32,
+    evidence_ids: Vec<Hash32>,
     _sealed: (),
+}
+
+impl VerifiedPrudenceAction {
+    /// Canonical post identifier covered by this verified action.
+    pub fn post_id(&self) -> &Hash32 {
+        &self.post_id
+    }
+
+    /// Enrolled author whose signed post was verified.
+    pub fn author(&self) -> &NodeId {
+        &self.author
+    }
+
+    /// Action covered by the verified post.
+    pub fn action(&self) -> ActionKind {
+        self.action
+    }
+
+    /// Subject identifier covered by the verified post and receipts.
+    pub fn subject_hash(&self) -> &Hash32 {
+        &self.subject_hash
+    }
+
+    /// Receipt identifiers that were individually verified.
+    pub fn evidence_ids(&self) -> &[Hash32] {
+        &self.evidence_ids
+    }
 }
 
 /// A post earns points only when:
@@ -699,7 +726,9 @@ impl PointLedger {
         self.points.get(author).copied().unwrap_or(0)
     }
 
-    pub fn award_verified(&mut self, verified: &VerifiedPrudenceAction) -> u64 {
+    /// Award only inside this crate after the verification pipeline has
+    /// produced an immutable proof. External callers must use verify_and_award.
+    pub(crate) fn award_verified(&mut self, verified: &VerifiedPrudenceAction) -> u64 {
         if self.counted_posts.contains(&verified.post_id) {
             return 0;
         }
@@ -2073,6 +2102,20 @@ mod tests {
         p.result = ActionResult::FailedAndReported;
         let s = SignedPost::sign(p, &f.author_key);
         assert_eq!(f.verify(&s), Err(EvidenceError::PostNotSuccessful));
+    }
+
+    #[test]
+    fn verified_action_exposes_claim_data_read_only() {
+        let mut f = fixture();
+        let receipt = f.trusted_receipt();
+        let signed = f.signed(0, 50, vec![receipt]);
+        let verified = f.verify(&signed).unwrap();
+
+        assert_eq!(*verified.post_id(), signed.post.post_id());
+        assert_eq!(*verified.author(), f.author.node_id);
+        assert_eq!(verified.action(), ActionKind::CustodyPersisted);
+        assert_eq!(*verified.subject_hash(), subject(50));
+        assert_eq!(verified.evidence_ids(), &[receipt]);
     }
 
     // ---- Fix 5: trusted corroboration ----
