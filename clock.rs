@@ -246,10 +246,11 @@ impl VeniceClock for SystemClock {
         observation: PeerTimeObservation,
         maximum_absolute_offset_ms: u64,
     ) -> Result<(), VeniceClockError> {
+        let observed_at_mono = self.monotonic_now();
         record_peer_observation(
             &mut self.peer_observations,
             observation,
-            self.monotonic_now(),
+            observed_at_mono,
             maximum_absolute_offset_ms,
         )
     }
