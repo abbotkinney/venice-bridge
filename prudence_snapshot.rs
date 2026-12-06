@@ -202,15 +202,17 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         membership.apply_checkpoint(
             &checkpoint, quorum_key, &trusted_candidates, &admitted_posts,
         ).map_err(SnapshotError::Checkpoint)?;
-        // Advance the durable anti-rollback floor only after every checkpoint,
-        // membership, post, and ledger-root check has succeeded.
-        epoch_floor.advance(checkpoint.epoch)?;
-
+        // Rebuild every derived store and restore the HLC in an isolated engine
+        // before changing the durable anti-rollback floor. Any replay or clock
+        // failure therefore leaves the previously accepted floor untouched.
         let mut engine = Self::new(clock, membership);
         for receipt in receipts { engine.ingest_receipt(receipt)?; }
         for signed in posts { engine.ingest_signed_post(signed, max_remote_ahead_ms)?; }
         engine.clock_mut().restore_hlc(watermark)
             .map_err(|e| SnapshotError::Engine(PrudenceEngineError::Clock(e)))?;
+
+        // This is deliberately the final fallible operation before publication.
+        epoch_floor.advance(checkpoint.epoch)?;
         Ok(engine)
     }
 }
@@ -240,7 +242,7 @@ impl CheckpointEpochFloor {
             Ok(Self { path, epoch })
         } else {
             let floor = Self { path, epoch: 0 };
-            floor.write_atomic()?;
+            floor.write_epoch(0)?;
             Ok(floor)
         }
     }
@@ -250,15 +252,17 @@ impl CheckpointEpochFloor {
             return Err(SnapshotError::EpochRollback { floor: self.epoch, snapshot: epoch });
         }
         if epoch > self.epoch {
+            // Persist the candidate first. A failed write must not move the
+            // in-memory floor ahead of the durable floor.
+            self.write_epoch(epoch)?;
             self.epoch = epoch;
-            self.write_atomic()?;
         }
         Ok(())
     }
-    fn write_atomic(&self) -> Result<(), SnapshotError> {
+    fn write_epoch(&self, epoch: u32) -> Result<(), SnapshotError> {
         let mut bytes = Vec::with_capacity(44);
         bytes.extend_from_slice(FLOOR_MAGIC);
-        put_u32(&mut bytes, self.epoch);
+        put_u32(&mut bytes, epoch);
         let digest = Sha256::digest(&bytes);
         bytes.extend_from_slice(&digest);
         let temp = temporary_path(&self.path);
