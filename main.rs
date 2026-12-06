@@ -10,6 +10,8 @@ use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
+mod radio_outbox;
+use radio_outbox::Outbox;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -20,7 +22,8 @@ const MIN_HMAC_KEY_BYTES: usize = 32;
 const TELEMETRY_SOCK: &str = "/run/venice-radio/telemetry.sock";
 const EVENTS_SOCK: &str = "/run/venice-radio/events.sock";
 const EVENT_JOURNAL: &str = "/var/lib/venice-radio/events.jsonl";
-type EventHub = Arc<Mutex<Vec<mpsc::Sender<String>>>>;
+struct EventHubState { subscribers: Vec<mpsc::Sender<String>>, outbox: Arc<Outbox> }
+type EventHub = Arc<Mutex<EventHubState>>;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,27 +128,14 @@ fn decode_hex_key(encoded: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> 
 }
 
 
-fn publish_event(hub: &EventHub, payload: String) {
-    // Append before fan-out: an event is not acknowledged to live subscribers
-    // until the local journal write has completed.
-    if let Some(parent) = Path::new(EVENT_JOURNAL).parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Ok(mut journal) = fs::OpenOptions::new().create(true).append(true).open(EVENT_JOURNAL) {
-        let record = format!("{}\n", payload);
-        if journal.write_all(record.as_bytes()).is_err() {
-            eprintln!("[RUST-BUS] WARNING: event journal append failed");
-        } else if journal.sync_data().is_err() {
-            eprintln!("[RUST-BUS] WARNING: event journal sync failed");
-        }
-    } else {
-        eprintln!("[RUST-BUS] WARNING: event journal unavailable");
-    }
-    if let Ok(mut subscribers) = hub.lock() {
-        subscribers.retain(|tx| tx.send(payload.clone()).is_ok());
-    }
+fn publish_event(hub: &EventHub, payload: String) -> io::Result<()> {
+    let mut state = hub.lock().map_err(|_| io::Error::other("event hub lock poisoned"))?;
+    let record = state.outbox.append(&payload)?;
+    let envelope = serde_json::to_string(&record)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    state.subscribers.retain(|tx| tx.send(envelope.clone()).is_ok());
+    Ok(())
 }
-
 fn json_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 8);
     for ch in value.chars() {
@@ -200,8 +190,8 @@ fn handle_http(mut stream: UnixStream, hub: EventHub) -> io::Result<()> {
         )?;
         stream.flush()?;
         let (tx, rx) = mpsc::channel();
-        if let Ok(mut subscribers) = hub.lock() {
-            subscribers.push(tx);
+        if let Ok(mut state) = hub.lock() {
+            state.subscribers.push(tx);
         }
         loop {
             match rx.recv_timeout(Duration::from_secs(15)) {
@@ -312,7 +302,8 @@ fn start_telemetry_socket(hub: EventHub) -> io::Result<()> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shared_secret = load_shared_secret()?;
     fs::create_dir_all("/run/venice-radio")?;
-    let events: EventHub = Arc::new(Mutex::new(Vec::new()));
+    let outbox = Arc::new(Outbox::open(EVENT_JOURNAL)?);
+    let events: EventHub = Arc::new(Mutex::new(EventHubState { subscribers: Vec::new(), outbox }));
     start_event_server(Arc::clone(&events))?;
     start_telemetry_socket(Arc::clone(&events))?;
 
