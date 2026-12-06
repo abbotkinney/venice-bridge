@@ -21,9 +21,15 @@ jobs:
     name: Format, compile, and test
     runs-on: ubuntu-latest
     steps:
+      # The repository advertises SHA-256 object IDs. Git init otherwise defaults
+      # to SHA-1 on hosted runners, causing fetch to fail before any checks run.
+      - name: Configure Git object format for this repository
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Check out triggering commit
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
           persist-credentials: false
 
       - name: Install stable Rust
