@@ -6,10 +6,9 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -19,7 +18,7 @@ const WEB_BIN_TMP: &str = "/usr/share/icecast2/web/.np.bin.tmp";
 const WEB_BIN_OUT: &str = "/usr/share/icecast2/web/np.bin";
 const MIN_HMAC_KEY_BYTES: usize = 32;
 const TELEMETRY_SOCK: &str = "/run/venice-radio/telemetry.sock";
-const EVENTS_BIND: &str = "0.0.0.0:8781";
+const EVENTS_BIND: &str = "127.0.0.1:8781";
 type EventHub = Arc<Mutex<Vec<mpsc::Sender<String>>>>;
 
 #[repr(C)]
@@ -149,7 +148,7 @@ fn json_escape(value: &str) -> String {
 
 fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(header.as_bytes());
@@ -280,7 +279,7 @@ fn start_telemetry_socket(hub: EventHub) -> io::Result<()> {
             match socket.recv(&mut buf) {
                 Ok(len) if len > 1 && buf[0] == b'{' && buf[len - 1] == b'}' => {
                     let payload = String::from_utf8_lossy(&buf[..len]).to_string();
-                    if !payload.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\r' && ch != '\t') {
+                    if !payload.chars().any(|ch| ch.is_control()) {
                         publish_event(&hub, payload);
                     }
                 }
@@ -322,15 +321,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     station, rev, label, hash_hex,
                     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
                 ));
-                let rev = u16::from_be_bytes(beacon.catalog_rev);
-                let station = u16::from_be_bytes(beacon.station_id);
-                println!(
-                    "[RUST-BUS] Verified station=0x{:04X} rev={} label='{}'",
-                    station,
-                    rev,
-                    beacon.label_str()
-                );
-
                 if fs::write(WEB_BIN_TMP, &buf).is_ok() {
                     let _ = fs::rename(WEB_BIN_TMP, WEB_BIN_OUT);
                 }
@@ -370,6 +360,11 @@ mod tests {
             .unwrap()
             .as_secs() as u32
             + 60
+    }
+
+    #[test]
+    fn json_escaping_prevents_line_injection() {
+        assert_eq!(json_escape("line\nfeed\"quoted\"\\path"), "line\\nfeed\\\"quoted\\\"\\\\path");
     }
 
     #[test]
