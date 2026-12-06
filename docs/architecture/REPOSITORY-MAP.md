@@ -6,12 +6,16 @@
 
 This document is an organizing contract, not evidence that every listed module is implemented. A directory or module marked **RESERVED** is a placeholder for future work. Do not wire, deploy, or claim functionality solely because a placeholder exists.
 
+## Related architecture assessments
+
+- [External Mesh Compatibility Assessment](EXTERNAL-MESH-COMPATIBILITY.md) — design-only assessment of SignalMatrix and Crow, proposed Venice Bridge boundaries, integration risks, and verification plan. No integration or deployment is implied.
+
 ## Status legend
 
 - **EXISTS** — corresponding source or documentation is present in the inspected branch.
 - **PARTIAL** — some artifacts exist, but integration, ownership, or acceptance tests remain incomplete.
 - **RESERVED** — create the directory and its README marker when the structural migration is approved; no implementation is implied.
-- **VERIFY** — the named subsystem was mentioned in project planning but was not found under an unambiguous name in the inspected branch.
+- **VERIFY** — the named subsystem was mentioned in project planning but was not found under an unambiguous name in the inspected branch inventory.
 
 ## Target repository layout
 
@@ -132,6 +136,15 @@ MPC owns multiparty computation protocols, participant enrollment, key-share gen
 ### Data mesh
 
 The data mesh owns data-domain boundaries and the contracts for publishing, discovering, accessing, transforming, and auditing data products. Every data product should declare an owner, schema/version, provenance, classification, retention, permitted purposes, access policy, and deletion/correction process. Keep raw personal data and application content out of the Prudence ledger by default. Local operation must not depend on a central cloud control plane.
+
+### External mesh services: SignalMatrix and Crow
+
+The external mesh compatibility assessment is maintained separately in [EXTERNAL-MESH-COMPATIBILITY.md](EXTERNAL-MESH-COMPATIBILITY.md). In brief:
+- SignalMatrix is a candidate Linux operations/situational-awareness service.
+- Crow is a candidate AREDN-node messaging service.
+- They are independent upstream projects; a direct SignalMatrix-to-Crow connector is not established.
+- Any future integration must use explicit adapters, one owner per physical radio, deduplication and loop prevention, documented encryption boundaries, licensing review, and authorized test networks.
+- Neither project is currently represented as installed or integrated in this repository.
 
 ## Repository inventory notes from the inspected branch
 
