@@ -20,6 +20,7 @@ const MAX_COUNTER: u32 = 0x00ff_ffff;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdentityModuleError {
     EmptyScope,
+    ScopeTooLong,
     CounterExhausted,
     InvalidPublicKey,
     InvalidSignature,
@@ -46,6 +47,7 @@ impl DeviceIdentity {
     /// Sign an application event with protocol domain separation.
     pub fn sign_event(&self, scope: &[u8], event_id: u64, payload: &[u8]) -> Result<[u8; 64], IdentityModuleError> {
         if scope.is_empty() { return Err(IdentityModuleError::EmptyScope); }
+        if scope.len() > 255 { return Err(IdentityModuleError::ScopeTooLong); }
         let message = signed_event_bytes(scope, self.node_id, event_id, payload);
         Ok(self.signing_key.sign(&message).to_bytes())
     }
@@ -58,6 +60,7 @@ pub fn verify_event(
     event_id: u64, payload: &[u8], signature: &[u8; 64],
 ) -> Result<(), IdentityModuleError> {
     if scope.is_empty() { return Err(IdentityModuleError::EmptyScope); }
+    if scope.len() > 255 { return Err(IdentityModuleError::ScopeTooLong); }
     if node_id_from_ed25519_public_key(public_key) != node_id {
         return Err(IdentityModuleError::InvalidPublicKey);
     }
@@ -94,9 +97,11 @@ pub fn scoped_pseudonym(secret: &[u8; 32], scope: &[u8]) -> Result<[u8; 16], Ide
     Ok(out)
 }
 
-/// Allocates mesh IDs as sender(32 bits) || monotonic counter(24 bits).
-/// Persist snapshot() atomically before reusing this allocator after restart.
-/// Never restore an older snapshot: that can cause ID collisions.
+/// Allocates mesh IDs as provisioned sender(32 bits) || monotonic counter(24 bits).
+/// The 32-bit sender namespace must be assigned uniquely by enrollment/config;
+/// truncating a 128-bit NodeId would create avoidable collisions. Persist the
+/// counter atomically before reusing this allocator after restart. Never restore
+/// an older snapshot: that can cause ID collisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventIdAllocator {
     source: u32,
