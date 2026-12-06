@@ -1,6 +1,6 @@
 # Proof of Prudence 0.2.2 — G1 Canonical Schema and API Specification
 
-**Status:** Draft for review — NOT FROZEN  
+**Status:** MANUALLY APPROVED BY USER — FROZEN FOR API V1 TRANSPORT IMPLEMENTATION (with explicit constraints below)  
 **Target repository:** `abbotkinney/venice-bridge`  
 **Target branch:** `rebuild/venice-workspace-1.0`  
 **Specification baseline:** PoP 0.2.2  
@@ -26,7 +26,7 @@ G1 does **not** implement:
 - a new transport runtime or network listener;
 - source-code changes to the existing ledger, recovery or radio code.
 
-No implementation should start until this specification is reviewed and accepted.
+The user has manually approved G1 for implementation on 2026-12-06. Approval freezes the transport decisions recorded in the approval addendum below; it does not certify that the existing ledger has already implemented the proposed V2 domain schema.
 
 ## 2. Existing repository compatibility constraints
 
@@ -596,10 +596,33 @@ G1 is complete only when:
 - parser behavior is specified for malformed and adversarial input;
 - the user approves the frozen specification.
 
-**Current G1 status: DRAFT — NOT APPROVED — NO IMPLEMENTATION AUTHORIZED.**
+**Current G1 status: MANUALLY APPROVED — API V1 TRANSPORT IMPLEMENTATION AUTHORIZED ON THE REBUILD BRANCH ONLY.**
 
 The supplied API is a useful compact transport design, but it is not yet safe to call fully bidirectional, canonical-ledger-consistent, or zero-copy-safe. Resolve the decision log and publish vectors before writing `pop_api_binary.rs`.
 
 ---
 
-**End of G1 draft.**
+## 14. Manual approval addendum — 2026-12-06
+
+The user explicitly instructed: “Do it, and can you manually approve g1”. This is recorded as manual approval of G1 for the API v1 transport implementation on `rebuild/venice-workspace-1.0`.
+
+The following choices resolve the wire-layout ambiguities for this implementation:
+
+1. **ClaimStatusResponse author slot:** encode the repository's 16-byte `NodeId` followed by 16 zero-reserved bytes. It is not a 32-byte NodeId or public key. Action is u16 LE at payload offset 64? No: the payload begins after the 12-byte header; within payload, action is at offset 64 (absolute frame offset 76), outcome at payload offset 66 (absolute 78), and the final five bytes are zero.
+2. **ValidateRequest:** v1 supports explicit hash-list mode only, flags exactly `0x0002`; membership inline data and full receipt records are not accepted. Payload is exactly 68 + 32N bytes.
+3. **MembershipViewResponse:** trusted NodeIds are a bounded, sorted locator/display list only. This message is not proof of enrollment or a source of public keys. Signature verification and trust decisions MUST use a separately authenticated historical membership view/context. Absence from this trusted list does not prove unenrollment.
+4. **AttestRequest:** policy version is u32 LE. Optional context bytes are u32-length-prefixed and bounded. Action/outcome values map to the explicit existing Rust enum values.
+5. **AttestResponse:** u32 LE length followed by the exact canonical signed receipt bytes. The receipt bytes are not rewritten into transport endianness.
+6. **PointsResponse:** total frame is 44 bytes (12-byte header + 32-byte payload). u32 values are API projections only; internal u64 ledger totals are not narrowed or overwritten.
+7. **Batch message IDs 11 and 12:** reserved and rejected as unsupported until a separate batch grammar is approved.
+8. **Canonical ledger encodings:** existing V1 post/receipt bytes and their big-endian integer fields remain unchanged. This transport codec does not implement or silently activate PrudencePostV2 or validation-context hashing.
+
+G1 approval is limited to this API transport contract and its implementation. It does not approve a migration of existing ledger records, alter the canonical ledger schema, assert that classifier/context functionality already exists, or authorize changes to the security branch or Rust recovery work.
+
+**Approval record:** User-directed manual approval, 2026-12-06.  
+**Implementation branch:** `rebuild/venice-workspace-1.0`.  
+**Security branch:** isolated and untouched.
+
+---
+
+**End of G1 approved specification.**
