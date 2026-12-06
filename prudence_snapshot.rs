@@ -180,18 +180,21 @@ impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
         c.finish()?;
         posts.sort_by_key(|p| (p.post.author, p.post.seq));
 
-        // Validate every post's signature and author chain before including it in the root.
-        let mut validation_engine = Self::new(clock.clone(), membership.clone());
+        // Validate every post's signature and per-author chain before including it in the root.
         for receipt in &receipts {
             receipt.verify(&membership).map_err(|_| SnapshotError::Format("invalid evidence receipt"))?;
         }
+        let wall_now_ms = clock.wall_now_ms();
+        let mut author_logs = std::collections::BTreeMap::new();
         for signed in &posts {
-            validation_engine.membership().verify_signed_post(signed)
+            membership.verify_signed_post(signed)
                 .map_err(|_| SnapshotError::Format("signed post is not from an enrolled author"))?;
-            validation_engine.ingest_signed_post(signed.clone(), max_remote_ahead_ms)
+            let log = author_logs.entry(signed.post.author)
+                .or_insert_with(|| crate::AuthorLog::new(signed.post.author));
+            log.append_at(signed.post.clone(), wall_now_ms, max_remote_ahead_ms)
                 .map_err(|_| SnapshotError::Format("signed-post chain or timestamp validation failed"))?;
         }
-        let admitted_posts: Vec<_> = validation_engine.signed_posts().map(|p| p.post.clone()).collect();
+        let admitted_posts: Vec<_> = posts.iter().map(|signed| signed.post.clone()).collect();
         if compute_ledger_root(&admitted_posts) != checkpoint.ledger_root {
             return Err(SnapshotError::Format("checkpoint ledger root does not match admitted posts"));
         }
