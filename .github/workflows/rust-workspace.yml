@@ -18,19 +18,13 @@ concurrency:
 
 jobs:
   check:
-    name: Check and test workspace
+    name: Format, compile, and test
     runs-on: ubuntu-latest
     steps:
-      - name: Download source archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p source
-          curl --fail --silent --show-error --location \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/refs/heads/rebuild/venice-workspace-1.0" \
-            | tar -xz --strip-components=1 -C source
+      - name: Check out triggering commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -38,36 +32,18 @@ jobs:
           components: rustfmt
 
       - name: Show toolchain
-        run: rustc --version && cargo --version
+        run: |
+          rustc --version
+          cargo --version
 
-      - name: Validate workspace metadata
-        working-directory: source
-        run: cargo metadata --no-deps --format-version 1
-
-      - name: Format Rust workspace
-        working-directory: source
-        run: cargo fmt --all
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
 
       - name: Verify Rust formatting
-        working-directory: source
         run: cargo fmt --all -- --check
 
-      - name: Regenerate workspace lockfile
-        working-directory: source
-        run: cargo generate-lockfile
-
       - name: Compile all workspace targets
-        working-directory: source
         run: cargo check --locked --workspace --all-targets
 
       - name: Run all workspace tests
-        working-directory: source
         run: cargo test --locked --workspace --all-targets
-
-      - name: Upload resolved Cargo.lock
-        uses: actions/upload-artifact@v4
-        with:
-          name: venice-workspace-cargo-lock
-          path: source/Cargo.lock
-          if-no-files-found: error
-          retention-days: 14
