@@ -132,3 +132,17 @@ Treat Tor as a transport adapter, not an identity system or encryption replaceme
 - The current mesh source ID/counter is 56 bits. Event ID allocation must be tied to a persistent node source/counter allocator before deployment.
 - The current registry's payload limits are advisory. Hard enforcement and per-type tests are required.
 - No Tor/.onion adapter is implemented.
+
+
+## Initial Rust implementation status
+
+The first shared primitives are now present in `identity.rs`:
+
+- `DeviceIdentity` wraps an existing Ed25519 signing key and derives the same compact NodeId rule used by the current Proof of Prudence implementation.
+- Application event signatures include a domain label, bounded scope label, NodeId, event ID, and payload. Verification checks the public-key-to-NodeId binding.
+- `scoped_pseudonym` derives a 128-bit module-scoped pseudonym from a caller-provided 32-byte secret using HMAC-SHA-256. The secret must be generated and protected by the platform; this function does not create or persist it.
+- `EventIdAllocator` follows the mesh 32-bit source plus 24-bit counter layout. Its source is explicitly provisioned, not silently truncated from a 128-bit NodeId. The caller must persist the counter atomically and provision unique source values.
+
+`ledger_policy.rs` adds a typed allowlist. It denies Board posts/replies/votes, direct and group messages, RSVPs, presence, call metadata/media, SOS content, and location by default. It allows only selected membership, authority, moderation, custody, delivery, and administrative audit classes. This is a policy decision function, not yet wired to every ledger append path; callers must enforce it before constructing ledger records.
+
+These are foundational primitives, not a complete security release. There is still no X25519 session establishment, AEAD encryption, replay window, distributed credential issuance/revocation, secure-storage adapter, anonymous credential system, or Tor transport. The event-ID allocator is not crash-safe until the host application persists its snapshot correctly. The Rust workspace build and tests must pass in CI before these additions are treated as verified.
