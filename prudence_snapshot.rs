@@ -370,7 +370,7 @@ impl CheckpointEpochFloor {
     }
 }
 
-fn snapshot_epoch<C: VeniceClock>(engine: &super::prudence_glue::PrudenceEngine<C>) -> u32 {
+fn snapshot_epoch<C: VeniceClock>(engine: &crate::prudence_glue::PrudenceEngine<C>) -> u32 {
     engine.membership().latest_checkpoint
         .as_ref()
         .expect("restored snapshots always carry a verified checkpoint")
