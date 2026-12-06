@@ -305,9 +305,10 @@ mod tests {
             compute_trusted_set_root(&[b, a]).unwrap()
         );
         let alternate_key = SigningKey::from_bytes(&[107; 32]);
+        let alternate_public_key = alternate_key.verifying_key().to_bytes();
         let alternate = Enrollment {
-            node_id: a.node_id,
-            public_key: alternate_key.verifying_key().to_bytes(),
+            node_id: node_id_from_ed25519_public_key(&alternate_public_key),
+            public_key: alternate_public_key,
         };
         assert_ne!(
             compute_trusted_set_root(&[a]).unwrap(),
