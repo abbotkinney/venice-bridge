@@ -274,7 +274,7 @@ mod tests {
 
         let proposal = CheckpointProposal {
             epoch: 1,
-            ledger_root: [7; 24],
+            ledger_root: compute_ledger_root(&[]),
             trusted_set_root: compute_trusted_set_root(&[a]).unwrap(),
         };
         let checkpoint = QuorumCheckpoint::sign(proposal, &group_key);
@@ -285,7 +285,7 @@ mod tests {
 
         let bad_proposal = CheckpointProposal {
             epoch: 2,
-            ledger_root: [8; 24],
+            ledger_root: compute_ledger_root(&[]),
             trusted_set_root: compute_trusted_set_root(&[b]).unwrap(),
         };
         let bad = QuorumCheckpoint::sign(bad_proposal, &group_key);
@@ -293,6 +293,18 @@ mod tests {
             registry.apply_checkpoint(&bad, &group_key.verifying_key(), &[a], &[]),
             Err(CheckpointError::TrustedRootMismatch)
         ));
+        let wrong_ledger = QuorumCheckpoint::sign(
+            CheckpointProposal {
+                epoch: 2,
+                ledger_root: [9; 24],
+                trusted_set_root: compute_trusted_set_root(&[a]).unwrap(),
+            },
+            &group_key,
+        );
+        assert_eq!(
+            registry.apply_checkpoint(&wrong_ledger, &group_key.verifying_key(), &[a], &[]),
+            Err(CheckpointError::LedgerRootMismatch)
+        );
         assert_eq!(registry.checkpoint_epoch(), 1);
         assert!(registry.is_trusted(&a.node_id));
         assert!(!registry.is_trusted(&b.node_id));
