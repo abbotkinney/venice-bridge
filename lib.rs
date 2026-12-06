@@ -156,6 +156,25 @@ impl MembershipRegistry {
         self.enrollments.get(node_id)
     }
 
+    /// Iterate over enrolled members currently in the trusted tier.
+    pub fn trusted_enrollments(&self) -> impl Iterator<Item = &Enrollment> {
+        self.enrollments
+            .values()
+            .filter(|enrollment| self.trusted.contains(&enrollment.node_id))
+    }
+
+    /// Iterate over enrolled members not currently in the trusted tier.
+    pub fn untrusted_enrollments(&self) -> impl Iterator<Item = &Enrollment> {
+        self.enrollments
+            .values()
+            .filter(|enrollment| !self.trusted.contains(&enrollment.node_id))
+    }
+
+    /// Iterate over every enrolled member, independent of trust tier.
+    pub fn all_enrollments(&self) -> impl Iterator<Item = &Enrollment> {
+        self.enrollments.values()
+    }
+
     pub fn verify_signed_post(&self, signed: &SignedPost) -> Result<(), MembershipError> {
         let enrollment = self
             .get(&signed.post.author)
@@ -565,6 +584,11 @@ impl EvidenceStore {
 
     pub fn get(&self, id: &Hash32) -> Option<&EvidenceReceipt> {
         self.receipts.get(id)
+    }
+
+    /// Iterate over stored receipts in deterministic receipt-ID order.
+    pub fn all_receipts(&self) -> impl Iterator<Item = &EvidenceReceipt> {
+        self.receipts.values()
     }
 }
 
@@ -2072,3 +2096,66 @@ mod tests {
 }
 
 pub mod memory_transport;
+
+
+#[cfg(test)]
+mod glue_accessor_tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+
+    #[test]
+    fn membership_accessors_partition_enrollments_without_copying_state() {
+        let trusted_key = SigningKey::from_bytes(&[201; 32]);
+        let untrusted_key = SigningKey::from_bytes(&[202; 32]);
+        let trusted = Enrollment::from_public_key(trusted_key.verifying_key().to_bytes());
+        let untrusted = Enrollment::from_public_key(untrusted_key.verifying_key().to_bytes());
+
+        let mut membership = MembershipRegistry::default();
+        membership.enroll(trusted).unwrap();
+        membership.enroll(untrusted).unwrap();
+        membership.mark_trusted(trusted.node_id).unwrap();
+
+        let trusted_ids: Vec<_> = membership.trusted_enrollments().map(|e| e.node_id).collect();
+        let untrusted_ids: Vec<_> = membership.untrusted_enrollments().map(|e| e.node_id).collect();
+        let all_ids: Vec<_> = membership.all_enrollments().map(|e| e.node_id).collect();
+
+        assert_eq!(trusted_ids, vec![trusted.node_id]);
+        assert_eq!(untrusted_ids, vec![untrusted.node_id]);
+        assert_eq!(all_ids.len(), 2);
+        assert_eq!(trusted_ids.len() + untrusted_ids.len(), all_ids.len());
+    }
+
+    #[test]
+    fn evidence_accessor_iterates_every_stored_receipt() {
+        let issuer = SigningKey::from_bytes(&[203; 32]);
+        let beneficiary = SigningKey::from_bytes(&[204; 32]);
+        let issuer_id = node_id_from_ed25519_public_key(&issuer.verifying_key().to_bytes());
+        let beneficiary_id =
+            node_id_from_ed25519_public_key(&beneficiary.verifying_key().to_bytes());
+        let mut evidence = EvidenceStore::default();
+
+        let first = EvidenceReceipt::sign(
+            issuer_id,
+            beneficiary_id,
+            [1; 32],
+            ActionKind::CustodyPersisted,
+            ActionResult::Success,
+            [2; 32],
+            &issuer,
+        );
+        let second = EvidenceReceipt::sign(
+            issuer_id,
+            beneficiary_id,
+            [3; 32],
+            ActionKind::Forwarded,
+            ActionResult::Success,
+            [4; 32],
+            &issuer,
+        );
+        let first_id = evidence.insert(first);
+        let second_id = evidence.insert(second);
+
+        let ids: BTreeSet<_> = evidence.all_receipts().map(EvidenceReceipt::receipt_id).collect();
+        assert_eq!(ids, BTreeSet::from([first_id, second_id]));
+    }
+}
