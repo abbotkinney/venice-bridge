@@ -18,6 +18,9 @@
 //! this with its existing crypto dependencies and canonical FTW identity types.
 
 pub mod types;
+pub mod store;
+pub mod mesh;
+pub mod board;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
