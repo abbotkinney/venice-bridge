@@ -5,19 +5,22 @@ import struct
 import hashlib
 import serial
 
+from radio_security import load_shared_secret
+
 SERIAL_PORT = "/dev/ttyACM1"
 BAUD_RATE = 115200
 RUST_IPC_SOCK = "/run/venice-radio/rust_bus.sock"
-SHARED_SECRET = b"venice-tag-binary-secret-key"
 
 seen_revs = {}
 
 
-def verify_and_decode(frame: bytes):
+def verify_and_decode(frame: bytes, shared_secret: bytes):
+    if len(shared_secret) != 32:
+        raise ValueError("radio HMAC key must be exactly 32 bytes")
     if len(frame) != 64 or frame[:2] != b"VT" or frame[2] != 0x11:
         return None
 
-    expected_mac = hmac.new(SHARED_SECRET, frame[:48], hashlib.sha256).digest()[:16]
+    expected_mac = hmac.new(shared_secret, frame[:48], hashlib.sha256).digest()[:16]
     if not hmac.compare_digest(expected_mac, frame[48:64]):
         return None
 
@@ -39,6 +42,7 @@ def verify_and_decode(frame: bytes):
 
 
 def main():
+    shared_secret = load_shared_secret()
     ser = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=0.2)
     ipc = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
@@ -55,7 +59,7 @@ def main():
             continue
 
         frame = b"VT" + rest
-        meta = verify_and_decode(frame)
+        meta = verify_and_decode(frame, shared_secret)
         if not meta:
             continue
 
