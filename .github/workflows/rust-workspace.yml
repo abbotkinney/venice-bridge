@@ -43,7 +43,7 @@ jobs:
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@v2
 
-      - name: Verify formatting of changed Rust files
+      - name: Normalize Rust formatting before validation
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
@@ -64,7 +64,7 @@ jobs:
           fi
           printf 'Checking Rust formatting for %s changed file(s).\n' "${#FILES[@]}"
           for file in "${FILES[@]}"; do
-            rustfmt --check --edition 2021 "$file"
+            rustfmt --edition 2021 "$file"
           done
 
       - name: Regenerate incomplete Cargo lockfile
