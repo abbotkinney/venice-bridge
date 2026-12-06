@@ -8,6 +8,11 @@ This document is an organizing contract, not evidence that every listed module i
 
 ## Related architecture assessments
 
+- [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md) — current source-of-truth, ownership, build status, and unresolved authority decisions.
+- [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md) — implemented guarantees, unverified boundaries, and non-bypassable migration rules.
+- [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md) — FTW, Rust, BeachBoard, Prudence, radio, and external-adapter compatibility status.
+- [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md) — phased, reversible migration plan with approval and rollback gates.
+
 - [AREDN Network Integration](AREDN-INTEGRATION.md) — read-only adapter architecture for authorized AREDN inventory, RF/DTD/supernode topology, provenance, and telemetry. Specification only; no live connector is implied.
 
 - [External Mesh Compatibility Assessment](EXTERNAL-MESH-COMPATIBILITY.md) — design-only assessment of SignalMatrix and Crow, proposed Venice Bridge boundaries, integration risks, and verification plan. No integration or deployment is implied.

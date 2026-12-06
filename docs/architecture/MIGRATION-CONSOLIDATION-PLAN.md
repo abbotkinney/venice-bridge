@@ -1,0 +1,100 @@
+# Migration and Consolidation Plan
+
+**Status:** Proposal for review; documentation-only in this change
+**Branch:** `migration/ftw-compatibility-1.0`
+**Purpose:** Establish an ordered, reversible path from inventory to reconciliation to implementation without silently deleting history or activating unverified protocols.
+
+## Current state
+
+The migration branch contains the active Rust workspace plus an isolated copy of the FTW Ring / FTW Neighborhood Kotlin baseline under `ftw/`. The branch also preserves duplicate historical artifacts under `review/legacy/`. Rust formatting, locked compilation, 187 tests, and strict Clippy pass locally.
+
+The following are not yet production integrations: FTW-to-Rust transport compatibility, AREDN adapters, Spectrum Manager service, Arden adapters, Crow/SignalMatrix connector, FROST, HoneyBadger, Oracle control plane, governance service, and MPC.
+
+## Phases
+
+### Phase 0 — Inventory and records
+
+- Keep source moves, deletions, protocol changes, and deployments out of scope.
+- Maintain the Canonical Source Register, Security Boundary Register, and Protocol Compatibility Matrix.
+- Pin external source revisions and record licenses before copying or depending on them.
+- Capture exact build/test commands and distinguish static review from runtime verification.
+
+**Exit gate:** owner agrees that every major subsystem has an authority, security boundary, and status.
+
+### Phase 1 — Resolve competing Rust sources
+
+- Compare active `lib.rs` with `review/legacy/lib-experimental.rs` at API, ledger, membership, crypto, persistence, and test level.
+- Compare the active FROST draft with its quarantined duplicate and establish provenance.
+- Inspect root modules versus `lora_link/src/` by Cargo target and dependency responsibility, not filename similarity.
+- Do not delete historical files until a signed-off comparison and rollback reference exist.
+
+**Exit gate:** one canonical implementation per active responsibility, with compatibility shims or archived provenance documented.
+
+### Phase 2 — Define compatibility contracts
+
+- Define versioned Rust/Kotlin packet fixtures.
+- Specify key domains, identity mapping, encryption/AAD/nonce behavior, replay windows, custody, durable ACKs, and approved-network admission.
+- Define external adapter envelopes for AREDN, SignalMatrix, Crow, MeshCore, Meshtastic, and 915 MHz metadata.
+- Add negative tests for downgrade, spoofing, replay, loops, duplicate delivery, malformed input, and remote-service loss.
+
+**Exit gate:** compatibility matrix rows required for the first implementation are marked Proven by tests, not by documentation.
+
+### Phase 3 — Implement read-only/low-risk integrations
+
+Recommended order:
+
+1. Spectrum Manager service foundation and authenticated local API.
+2. AREDN fixture importer with provenance and read-only semantics.
+3. 915 MHz IPC adapter with secret management and authenticated local transport.
+4. External telemetry observation only; no bidirectional forwarding.
+5. Viewer integration through an authenticated server-side boundary.
+
+**Exit gate:** fixture tests, auth tests, rate/size limits, audit events, and local-only operation pass.
+
+### Phase 4 — Security-critical protocol work
+
+- Decide whether FTW remains the Android secure transport or whether a Rust implementation will be developed.
+- Compile and review FROST only after dependency, key ceremony, authenticated DKG, encrypted round-two packages, nonce lifecycle, and recovery designs are approved.
+- Design HoneyBadger and governance/MPC as explicit protocols rather than placeholders.
+- Keep Oracle optional and prove offline behavior before any remote coordination is enabled.
+
+**Exit gate:** security review, interoperability tests, failure recovery, and explicit owner approval.
+
+### Phase 5 — Optional external forwarding
+
+- Pin and license-review SignalMatrix/Crow revisions.
+- Assign one owner per physical radio and one direction per bridge rule.
+- Start with shielded/simulated test networks and read-only observation.
+- Require message IDs, origin, TTL/hop limits, deduplication, loop prevention, rate limits, audit, and fail-closed behavior.
+
+**Exit gate:** authorized test-network results and explicit approval for any live forwarding.
+
+## Consolidation rules
+
+- Prefer `git mv` only after source authority is decided and tests pass.
+- Preserve historical artifacts in a review/archive location until provenance and rollback are accepted.
+- Do not merge generated outputs, logs, packet captures, keys, tokens, or credentials into source modules.
+- Do not activate a reserved directory by adding a placeholder import.
+- Do not change wire bytes or security semantics as part of a filename cleanup.
+- Every consolidation commit must list moved files, preserved history, tests, and rollback commit.
+
+## Rollback plan
+
+1. Revert the specific consolidation commit, not the whole migration branch.
+2. Restore the previous source path and Cargo target declaration.
+3. Keep the compatibility fixtures and audit records so the failure is reproducible.
+4. Disable the adapter or feature flag before restoring any external route.
+5. Confirm local-only operation and rerun the previous verification gate.
+
+## Approval gates
+
+| Gate | Required approval/evidence |
+|---|---|
+| Source authority | Maintainer accepts canonical implementation and historical disposition |
+| Security boundary | Security review accepts identity, confidentiality, custody, replay, and authorization behavior |
+| Protocol activation | Compatibility fixtures and negative tests pass |
+| External adapter | Upstream revision, license, operator authorization, and read-only behavior confirmed |
+| RF/control operation | Qualified operator/regulatory review; no implied authorization from schemas |
+| Remote deployment | Explicit owner approval; separate from repository migration |
+
+**Production deployment:** not part of this plan and not performed by this branch.
