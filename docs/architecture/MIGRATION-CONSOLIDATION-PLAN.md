@@ -1,20 +1,22 @@
 # Migration and Consolidation Plan
 
-**Version:** 1.1
+**Version:** 1.2
 **Date:** 2026-12-06
 **Status:** Proposal for review; documentation-only in this change
 **Target branch:** `migration/ftw-compatibility-1.0`
 **Target commit:** `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4`
-**Documentation snapshot:** `0cf0c17fb9f7609ef456ad3e9c8b6fdfe2612062fbcd54a76399e498b01f3ce2`
+**Prior verified documentation checkpoint:** `5257c6752a148648bc70db63b335125f23c24d1c4a2614d7cb019bcbfb728abd`
 **Purpose:** Establish an ordered, reversible path from inventory to reconciliation to implementation without silently deleting history or activating unverified protocols.
 
 **Evidence references:** [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md), [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md), [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md), [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md).
 
 ## Current state
 
-The migration branch contains the active Rust workspace plus an isolated copy of the FTW Ring / FTW Neighborhood Kotlin baseline under `ftw/`. The branch also preserves duplicate historical artifacts under `review/legacy/`. Rust formatting, locked compilation, 187 tests, and strict Clippy pass locally.
+The migration branch contains the active Rust workspace plus an isolated copy of the FTW Ring / FTW Neighborhood Kotlin baseline under `ftw/`. BeachBoard is incorporated into the active Rust root library through `lib.rs` → `board.rs`; this is not evidence that Venice Tag or FTW has been merged into the same application boundary. The branch also preserves duplicate historical artifacts under `review/legacy/`. Rust formatting, locked compilation, 187 tests, and strict Clippy pass locally.
 
-The following are not yet production integrations: FTW-to-Rust transport compatibility, AREDN adapters, Spectrum Manager service, Arden adapters, Crow/SignalMatrix connector, FROST, HoneyBadger, Oracle control plane, governance service, and MPC.
+Checkpoint history is explicit: commit `5257c6752a148648bc70db63b335125f23c24d1c4a2614d7cb019bcbfb728abd` contains documentation-only changes. Earlier migration commit `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4` moved two duplicate artifacts into `review/legacy/`, preserving their contents. No source implementation was deleted or activated.
+
+The following are not yet production integrations: FTW-to-Rust transport compatibility, Venice Tag product-to-Bridge contracts, AREDN adapters, Spectrum Manager service, Arden adapters, Crow/SignalMatrix connector, FROST, HoneyBadger, Oracle control plane, governance service, and MPC.
 
 ## Phases
 
@@ -41,6 +43,8 @@ The following are not yet production integrations: FTW-to-Rust transport compati
 - Define versioned Rust/Kotlin packet fixtures.
 - Specify key domains, identity mapping, encryption/AAD/nonce behavior, replay windows, custody, durable ACKs, and approved-network admission.
 - Define external adapter envelopes for AREDN, SignalMatrix, Crow, MeshCore, Meshtastic, and 915 MHz metadata.
+- Define separate Venice Tag ↔ Venice Bridge ↔ FTW ownership and interface contracts; do not collapse product, infrastructure, and secure transport into one subsystem.
+- Venice Tag owns the community-facing identity, discovery, onboarding, and local interaction experience; Venice Bridge owns infrastructure and coordination; FTW Ring remains the existing secure/encrypted transport baseline until compatibility gates pass.
 - Add negative tests for downgrade, spoofing, replay, loops, duplicate delivery, malformed input, and remote-service loss.
 
 **Exit gate:** compatibility matrix rows required for the first implementation are marked Proven by tests, not by documentation.

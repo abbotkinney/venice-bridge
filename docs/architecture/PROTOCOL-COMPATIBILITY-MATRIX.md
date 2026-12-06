@@ -1,11 +1,11 @@
 # Protocol Compatibility Matrix
 
-**Version:** 1.1
+**Version:** 1.2
 **Date:** 2026-12-06
 **Status:** Baseline comparison; compatibility is not claimed unless marked proven
 **Target branch:** `migration/ftw-compatibility-1.0`
 **Target commit:** `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4`
-**Documentation snapshot:** `0cf0c17fb9f7609ef456ad3e9c8b6fdfe2612062fbcd54a76399e498b01f3ce2`
+**Prior verified documentation checkpoint:** `5257c6752a148648bc70db63b335125f23c24d1c4a2614d7cb019bcbfb728abd`
 **Purpose:** Prevent accidental protocol substitution while defining the evidence required for future interoperability.
 
 **Evidence references:** [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md), [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md), [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md), [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md).
@@ -21,7 +21,8 @@
 ## Matrix
 
 | Capability | FTW baseline | Active Rust workspace | BeachBoard/Prudence | Radio/external adapters | Compatibility status | Required evidence |
-|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|
+| Venice Bridge integration | N/A | Mesh, transport, API, and adapter coordination | Consumes explicit identity/policy contracts | External adapters remain separate trust domains | Partial | Define versioned adapter envelopes, ownership, audit, failure, and offline behavior |
 | Device identity | Android identity/signature flow | Ed25519 enrollment and membership | Actor/event authorization | Crow Gatekeeper/display names are not identity | Partial | Key mapping, enrollment, revocation, cross-language signatures |
 | Payload confidentiality | AES-256-GCM recipient encryption | Framing/authentication primitives; not FTW replacement | Does not own private payload transport | AREDN/Crow path must be treated as separate trust domain | Reference only | Rust/Kotlin ciphertext vectors, AAD, nonce, rotation, downgrade tests |
 | Header authenticity | Signed packet headers | Rust event/envelope signatures | Authenticated event feed | 915 prototype uses HMAC | Partial | Canonical header format and key-domain separation |
@@ -32,6 +33,7 @@
 | Clock/replay | FTW packet expiry/scheduling | HLC, expiry and bounded remote observations | Event sequence/evidence rules | Radio frames include revision/expiry in some paths | Partial | Unified time/replay profile and skew limits |
 | BeachBoard events | N/A | Board codec/gossip/materialization | Public event ledger | External bridges must not inject private domains | Proven within Rust scope | Cross-domain allow/deny tests and provenance mapping |
 | Prudence evidence | N/A | Receipt, membership, policy, point and snapshot checks | Governance foundation | External observations are untrusted evidence | Proven within Rust scope | Adapter provenance and admission tests |
+| Venice Tag experience | Product-facing local interaction and discovery | No standalone application protocol is established in this branch | Must consume explicit Bridge/FTW interfaces | Partial/unverified | Define product-to-Bridge identity, discovery, privacy, and offline contracts |
 | FROST checkpoints | N/A | Uncompiled draft | Checkpoint proposal/verification exists | No external adapter contract | Unverified | Compile, dependency review, authenticated DKG, key ceremony, recovery tests |
 | AREDN topology | N/A | No active adapter | N/A | AREDN map/telemetry is source data | Specification only | Authorized fixtures, schema validation, provenance, read-only tests |
 | SignalMatrix normalized messages | N/A | No connector | N/A | SignalMatrix adapter contract is external | Unverified | Explicit adapter protocol and Venice identity/audit mapping |

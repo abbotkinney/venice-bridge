@@ -1,6 +1,6 @@
 # BeachBoard and gossip event architecture
 
-Status: design contract, not yet an implemented application protocol.
+Status: implemented Rust application module and protocol contract; broader product integration remains bounded and review-controlled.
 
 ## Layer boundaries
 
@@ -66,7 +66,7 @@ The ledger should record signed claims that have evidentiary value, not every pa
 
 Routine forwarding, INV/REQ chatter, feed reads, and every ordinary upvote should remain outside the ledger by default. They can be represented in bounded telemetry counters. A signed ledger post proves who made a claim; independent signed receipts/corroboration are needed to substantiate it.
 
-The existing Proof of Prudence implementation already models signed posts, enrolled authors, evidence receipts, trusted corroboration, and point awards. BeachBoard should integrate through that API later rather than importing ledger internals into its payload codec.
+The existing Proof of Prudence implementation already models signed posts, enrolled authors, evidence receipts, trusted corroboration, and point awards. The active `board.rs` module integrates through identity and membership APIs while keeping ledger internals outside the payload codec; broader product integration remains a future contract decision.
 
 ## Frame registry
 
@@ -84,7 +84,7 @@ Unknown frame types are relayed but not stored. Reserved IDs must not be reassig
 - HTML/UI must escape post content and protect state-changing routes against CSRF/unauthorized writes.
 - Do not promise global immediacy: gossip provides low-latency local propagation plus eventual sync across disconnected peers.
 
-## Next implementation sequence
+## Future hardening and integration sequence
 
 1. Keep and test the central type registry.
 2. Define a versioned BeachBoard event enum and strict compact codec.
