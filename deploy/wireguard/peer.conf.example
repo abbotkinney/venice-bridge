@@ -1,0 +1,12 @@
+# Example only. Generate this peer's private key on the peer device.
+# Replace placeholders locally. Do not commit a populated peer config.
+
+[Interface]
+Address = 10.77.0.10/32
+PrivateKey = __THIS_DEVICE_PRIVATE_KEY__
+
+[Peer]
+PublicKey = __SERVER_PUBLIC_KEY__
+Endpoint = __VPS_PUBLIC_IP_OR_DNS__:51820
+AllowedIPs = 10.77.0.0/24
+PersistentKeepalive = 25
