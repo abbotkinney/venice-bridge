@@ -94,8 +94,9 @@
       source.onopen = () => { state.textContent = "Telemetry: LIVE"; };
       source.onerror = () => { state.textContent = "Telemetry: RECONNECTING"; };
       source.onmessage = (message) => {
-        let event;
-        try { event = JSON.parse(message.data); } catch (_) { return; }
+        let envelope;
+        try { envelope = JSON.parse(message.data); } catch (_) { return; }
+        const event = envelope.payload || envelope;
         if (event.type === "beacon") {
           const age = event.received_at ? Math.max(0, Math.floor(Date.now()/1000 - event.received_at)) : 0;
           addFeedLine(`915 MHz · Station ${Number(event.station_id).toString(16).toUpperCase().padStart(4,"0")} · ${event.verified ? "Envelope verified" : "Unverified"} · rev ${event.revision} · ${age}s ago · ${event.label}`);
