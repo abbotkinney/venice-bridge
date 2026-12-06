@@ -121,6 +121,44 @@ pub fn open(envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry)-
 /// Implementations must atomically claim (sender, message_id) and persist the
 /// claim. Return Ok(false) for a duplicate; return ReplayStoreUnavailable if
 /// durable storage cannot safely complete the claim.
+/// Authenticated membership/key-snapshot policy. Implementations must be
+/// backed by a verified membership snapshot, never a discovery/locator list.
+/// Epoch equality prevents silently accepting stale recipient encryption keys.
+pub trait AuthenticatedKeyDirectory {
+ fn current_encryption_key(&self,node: &NodeId)->Option<CertifiedKey>;
+ fn is_revoked(&self,node: &NodeId)->bool;
+ fn is_epoch_current(&self,node: &NodeId,epoch:u32)->bool;
+}
+
+/// Seal only to the recipient key currently authorized by the authenticated
+/// membership/key directory. The directory must validate its snapshot before
+/// exposing entries.
+pub fn seal_authorized<D:AuthenticatedKeyDirectory>(
+ plaintext:&[u8],sender:&SigningKey,recipient:&CertifiedKey,
+ recipient_enrollment:&Enrollment,directory:&D
+)->Result<Vec<u8>,Error>{
+ if directory.is_revoked(&recipient.node_id)
+  || !directory.is_epoch_current(&recipient.node_id,recipient.epoch)
+  || directory.current_encryption_key(&recipient.node_id).as_ref()!=Some(recipient)
+ { return Err(Error::InvalidKeyCertificate); }
+ seal(plaintext,sender,recipient,recipient_enrollment)
+}
+
+/// Open only when both sender membership and recipient key epoch are current.
+/// Use this entry point for application traffic; open is the lower-level
+/// cryptographic primitive and does not enforce revocation/epoch policy.
+pub fn open_authorized<D:AuthenticatedKeyDirectory>(
+ envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry,directory:&D
+)->Result<(NodeId,[u8;16],Vec<u8>),Error>{
+ if directory.is_revoked(&recipient.certificate.node_id)
+  || !directory.is_epoch_current(&recipient.certificate.node_id,recipient.certificate.epoch)
+  || directory.current_encryption_key(&recipient.certificate.node_id).as_ref()!=Some(&recipient.certificate)
+ { return Err(Error::InvalidKeyCertificate); }
+ let opened=open(envelope,recipient,membership)?;
+ if directory.is_revoked(&opened.0) { return Err(Error::SenderNotEnrolled); }
+ Ok(opened)
+}
+
 pub trait ReplayStore {
  fn claim_once(&mut self,sender:NodeId,message_id:[u8;16])->Result<bool,Error>;
 }
@@ -132,6 +170,23 @@ pub fn open_once<S:ReplayStore>(envelope:&[u8],recipient:&DeviceKey,membership:&
  let opened=open(envelope,recipient,membership)?;
  if !store.claim_once(opened.0,opened.1)? { return Err(Error::Replay); }
  Ok(opened)
+}
+
+/// Application transaction contract. Implementations MUST commit the replay
+/// claim and application effect in one durable transaction. If either fails,
+/// neither may become visible. Use this for non-idempotent commands.
+pub trait MessageTransaction {
+ fn commit_once(&mut self,sender:NodeId,message_id:[u8;16],plaintext:&[u8])->Result<(),Error>;
+}
+
+/// Authenticated, current-key, replay-safe processing with a transactional
+/// application commit. The transaction implementation owns the atomic effect.
+pub fn open_and_commit<D:AuthenticatedKeyDirectory,T:MessageTransaction>(
+ envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry,
+ directory:&D,transaction:&mut T
+)->Result<(),Error>{
+ let (sender,id,plaintext)=open_authorized(envelope,recipient,membership,directory)?;
+ transaction.commit_once(sender,id,&plaintext)
 }
 
 /// Bounded in-memory test/development guard only; eviction means old IDs can
