@@ -34,11 +34,18 @@ pub enum BoardError {
     InvalidUtf8,
     InvalidValue,
     InvalidFrame,
+    Identity(IdentityModuleError),
 }
 impl std::fmt::Display for BoardError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") }
 }
-impl std::error::Error for BoardError {}\n\nimpl From<IdentityModuleError> for BoardError {\n    fn from(value: IdentityModuleError) -> Self { Self::Identity(value) }\n}
+impl std::error::Error for BoardError {}
+
+impl From<IdentityModuleError> for BoardError {
+    fn from(value: IdentityModuleError) -> Self {
+        Self::Identity(value)
+    }
+}
 
 fn put_u32(out: &mut Vec<u8>, n: u32) { out.extend_from_slice(&n.to_be_bytes()); }
 fn put_u64(out: &mut Vec<u8>, n: u64) { out.extend_from_slice(&n.to_be_bytes()); }
