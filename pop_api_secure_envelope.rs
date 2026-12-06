@@ -10,6 +10,9 @@ use rand_core::{OsRng, RngCore};
 use sha2::Sha256;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use x25519_dalek::{EphemeralSecret, PublicKey, StaticSecret};
 
 const DOMAIN: &[u8] = b"VENICE/POP/API-E2E/v1\0";
@@ -150,6 +153,43 @@ impl ReplayStore for ReplayGuard {
  }
 }
 
+/// Filesystem-backed replay store. A create_new file claim is atomic across
+/// processes; a successful claim is fsynced before it is reported accepted.
+/// Keep this directory private to the device identity and include it in backup
+/// policy. For application-level exactly-once effects, commit the claim and
+/// effect in one transactional database instead.
+pub struct FileReplayStore { dir: PathBuf }
+impl FileReplayStore {
+ pub fn open(dir:&Path)->Result<Self,Error>{
+  fs::create_dir_all(dir).map_err(|_|Error::ReplayStoreUnavailable)?;
+  Ok(Self{dir:dir.to_path_buf()})
+ }
+ fn claim_path(&self,sender:NodeId,id:[u8;16])->PathBuf{
+  let mut name=String::with_capacity(64);
+  for b in sender { use std::fmt::Write as FmtWrite; let _=write!(&mut name,"{b:02x}"); }
+  name.push('_');
+  for b in id { use std::fmt::Write as FmtWrite; let _=write!(&mut name,"{b:02x}"); }
+  self.dir.join(name)
+ }
+}
+impl ReplayStore for FileReplayStore {
+ fn claim_once(&mut self,sender:NodeId,id:[u8;16])->Result<bool,Error>{
+  let path=self.claim_path(sender,id);
+  let mut file=match OpenOptions::new().write(true).create_new(true).open(&path){
+   Ok(file)=>file,
+   Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>return Ok(false),
+   Err(_)=>return Err(Error::ReplayStoreUnavailable),
+  };
+  if file.write_all(b"VENICE-REPLAY-v1").and_then(|_|file.sync_all()).is_err(){
+   let _=fs::remove_file(&path);
+   return Err(Error::ReplayStoreUnavailable);
+  }
+  // Persist the directory entry where the platform supports directory fsync.
+  if let Ok(dir)=OpenOptions::new().read(true).open(&self.dir){if dir.sync_all().is_err(){return Err(Error::ReplayStoreUnavailable);}}
+  Ok(true)
+ }
+}
+
 #[cfg(test)]
 mod tests {
  use super::*;
@@ -158,6 +198,19 @@ mod tests {
   let a=SigningKey::from_bytes(&[8;32]);let b=SigningKey::from_bytes(&[9;32]);
   let node=crate::node_id_from_ed25519_public_key(&b.verifying_key().to_bytes());
   assert_eq!(CertifiedKey::issue(node,1,[7;32],&a),Err(Error::InvalidKeyCertificate));
+ }
+ #[test] fn file_replay_store_survives_restart_and_scopes_sender(){
+  let dir=std::env::temp_dir().join(format!("venice_replay_{}",std::process::id()));
+  let _=std::fs::remove_dir_all(&dir);
+  let sender=[1u8;16];let other=[2u8;16];let id=[3u8;16];
+  let mut store=FileReplayStore::open(&dir).unwrap();
+  assert!(store.claim_once(sender,id).unwrap());
+  assert!(!store.claim_once(sender,id).unwrap());
+  assert!(store.claim_once(other,id).unwrap());
+  drop(store);
+  let mut reopened=FileReplayStore::open(&dir).unwrap();
+  assert!(!reopened.claim_once(sender,id).unwrap());
+  let _=std::fs::remove_dir_all(&dir);
  }
  #[test] fn encrypted_authenticated_roundtrip_and_replay(){
   let sender=SigningKey::from_bytes(&[3;32]);let recipient_id=SigningKey::from_bytes(&[4;32]);
