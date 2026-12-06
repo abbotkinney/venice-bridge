@@ -43,3 +43,11 @@ The compact header saves four bytes versus the full header. Cryptographic metada
 7. Review nonce/key uniqueness, downgrade, rotation, replay, metadata leakage, and denial-of-service bounds.
 
 Until these gates pass, call this an implemented codec plus cryptographic envelope primitive, not a production-ready secure wire protocol.
+
+## Durable replay implementation
+
+The Rust envelope module provides `FileReplayStore`, which uses an atomic create-new claim keyed by (sender NodeId, message ID), writes a version marker, and syncs the claim before returning acceptance. It survives process restarts and treats an existing claim as a replay. The storage directory must be private to the device identity. This filesystem primitive is not a substitute for a database transaction coupling a replay claim to a non-idempotent application effect; use a transactional store for that stronger guarantee. The in-memory `ReplayGuard` remains test/development-only.
+
+## Platform key lifecycle boundary
+
+The current `DeviceKey` implementation is a software-held X25519 secret. The Rust core does not itself integrate Android Keystore, Secure Enclave, TPM, or a secure element. Platform adapters must generate and retain the X25519 private key in platform-protected storage and expose a non-exporting key-agreement interface before a deployment can claim hardware-backed key protection. The Ed25519 identity signing seed has the same platform-storage requirement. Certificate epochs are metadata until an authenticated membership snapshot supplies a current-epoch and revocation policy; do not accept an arbitrary epoch as proof of freshness.
