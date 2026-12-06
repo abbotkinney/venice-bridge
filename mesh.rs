@@ -2,7 +2,7 @@
 // One node's relay brain: dedup, TTL forwarding, store-and-forward, INV/REQ gossip.
 // No globals and no JNI in here, so the tests can run many nodes in one process.
 
-use crate::store::Store;
+use crate::store::Store;\nuse crate::types::{has_dst, keep_for, stores};\npub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -480,7 +480,7 @@ mod tests {
         let mut n = Net::new(3);
         n.link(0, 1);
         n.link(1, 2);
-        n.send(0, frame(VOICE, 6, 8));
+        n.send(0, frame(T_UNKNOWN, 6, 8));
         assert_eq!(n.got[2], vec![6]);
         assert!(n.nodes[1].store.ids(10).is_empty());
     }
@@ -558,13 +558,13 @@ mod tests {
     #[test]
     fn a_burst_of_voice_notes_respects_the_req_byte_budget() {
         let mut n = Net::new(2);
-        for id in 0..20u64 {
-            n.nodes[0].send_local(&build(T_VNOTE, 0, 12, 100 + id, 0, &blob(6000)));
+        for id in 0..100u64 {
+            n.nodes[0].send_local(&build(T_VNOTE, 0, 12, 100 + id, 0, &blob(1024)));
         }
-        n.link(0, 1); // 120 KB stored, REQ budget is 64 KB per connect
+        n.link(0, 1); // 100 x ~1KB; the 64KB REQ byte budget limits this sync.
         let first = n.got[1].len();
-        assert!(first > 0 && first < 20, "got {first}");
-        n.link(0, 1); // reconnecting pulls more
+        assert!(first > 0 && first < 100, "got {first}");
+        n.link(0, 1); // a later inventory/request cycle retrieves the remainder
         assert!(n.got[1].len() > first);
     }
 }
