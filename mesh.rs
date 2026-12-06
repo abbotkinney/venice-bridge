@@ -277,6 +277,13 @@ impl Mesh {
         Ok(transferred)
     }
 
+    /// Snapshot currently connected mesh peer handles.
+    pub fn connected_peers(&self) -> Vec<u64> {
+        let mut peers: Vec<u64> = self.peers.iter().copied().collect();
+        peers.sort_unstable();
+        peers
+    }
+
     /// Read-only access to locally retained frame IDs for application projections.
     pub fn stored_ids(&self, limit: usize) -> Vec<u64> {
         self.store.ids(limit)
