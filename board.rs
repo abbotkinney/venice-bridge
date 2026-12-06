@@ -2,6 +2,8 @@
 //! Each action is an immutable frame with its own mesh event ID.
 
 use crate::mesh::{build, parse, Mesh, T_BOARD, TTL};
+use crate::identity::{verify_event, DeviceIdentity, IdentityModuleError};
+use crate::MembershipRegistry;
 use std::collections::{BTreeMap, BTreeSet};
 
 const VERSION: u8 = 1;
@@ -36,7 +38,7 @@ pub enum BoardError {
 impl std::fmt::Display for BoardError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") }
 }
-impl std::error::Error for BoardError {}
+impl std::error::Error for BoardError {}\n\nimpl From<IdentityModuleError> for BoardError {\n    fn from(value: IdentityModuleError) -> Self { Self::Identity(value) }\n}
 
 fn put_u32(out: &mut Vec<u8>, n: u32) { out.extend_from_slice(&n.to_be_bytes()); }
 fn put_u64(out: &mut Vec<u8>, n: u64) { out.extend_from_slice(&n.to_be_bytes()); }
@@ -119,6 +121,62 @@ pub fn publish(mesh: &mut Mesh, event_id: u64, event: &BoardEvent) -> Result<(),
     Ok(())
 }
 
+/// Authenticated BeachBoard wire marker. Legacy v1 frames remain readable by
+/// the compatibility feed, but are never accepted by the authenticated feed.
+const AUTH_MARKER: u8 = 0xa1;
+const BOARD_SCOPE: &[u8] = b"beachboard";
+
+/// Publish an authenticated BeachBoard event. The signer NodeId is bound to
+/// the enrolled Ed25519 public key when peers build an authenticated feed.
+/// This does not encrypt the event: T_BOARD remains public gossip.
+pub fn publish_authenticated(
+    mesh: &mut Mesh,
+    event_id: u64,
+    event: &BoardEvent,
+    identity: &DeviceIdentity,
+) -> Result<(), BoardError> {
+    if event_id == 0 || event_id >= (1u64 << 56) { return Err(BoardError::InvalidValue); }
+    let payload = encode(event)?;
+    let signature = identity.sign_event(BOARD_SCOPE, event_id, &payload)?;
+    let mut envelope = Vec::with_capacity(1 + 16 + 64 + payload.len());
+    envelope.push(AUTH_MARKER);
+    envelope.extend_from_slice(&identity.node_id());
+    envelope.extend_from_slice(&signature);
+    envelope.extend_from_slice(&payload);
+    if envelope.len() > 1024 { return Err(BoardError::TooLarge); }
+    let frame = build(T_BOARD, 0, TTL, event_id, 0, &envelope);
+    mesh.send_local(&frame);
+    Ok(())
+}
+
+/// Build a feed using only events whose Ed25519 signature verifies against an
+/// enrolled key. The signed author's NodeId replaces the legacy caller-supplied
+/// vote actor. Unauthenticated legacy events are omitted.
+pub fn authenticated_feed(mesh: &Mesh, members: &MembershipRegistry) -> Feed {
+    let mut verified = Mesh::default();
+    for id in mesh.stored_ids(MAX_EVENTS_SCAN) {
+        let Some(frame) = mesh.stored_frame(id) else { continue };
+        let Some(parsed) = parse(&frame) else { continue };
+        if parsed.ftype != T_BOARD || parsed.payload.len() < 81 { continue; }
+        if parsed.payload[0] != AUTH_MARKER { continue; }
+        let mut author = [0u8; 16];
+        author.copy_from_slice(&parsed.payload[1..17]);
+        let Some(enrollment) = members.get(&author) else { continue };
+        let mut signature = [0u8; 64];
+        signature.copy_from_slice(&parsed.payload[17..81]);
+        let event_bytes = &parsed.payload[81..];
+        if verify_event(&enrollment.public_key, BOARD_SCOPE, author, id, event_bytes, &signature).is_err() {
+            continue;
+        }
+        let Ok(mut event) = decode(event_bytes) else { continue };
+        if let BoardEvent::Vote { actor, .. } = &mut event { *actor = author; }
+        let Ok(clean_payload) = encode(&event) else { continue };
+        let clean_frame = build(T_BOARD, 0, TTL, id, 0, &clean_payload);
+        verified.send_local(&clean_frame);
+    }
+    Feed::from_mesh(&verified)
+}
+
 /// A deterministic local projection. Orphan replies are retained in pending_replies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Feed {
@@ -171,6 +229,42 @@ impl Feed {
 mod tests {
     use super::*;
     use crate::mesh::Mesh;
+
+    #[test]
+    fn authenticated_feed_rejects_legacy_and_spoofed_vote_actor() {
+        use ed25519_dalek::SigningKey;
+        use crate::{Enrollment, MembershipRegistry};
+        use crate::identity::DeviceIdentity;
+
+        let identity = DeviceIdentity::from_signing_key(SigningKey::from_bytes(&[17; 32]));
+        let mut members = MembershipRegistry::default();
+        members.enroll(Enrollment::from_public_key(identity.public_key())).unwrap();
+        let mut mesh = Mesh::default();
+        publish_authenticated(&mut mesh, 10, &BoardEvent::Post {
+            category: 0, created: 1, handle: 1, title: "post".into(), body: "body".into()
+        }, &identity).unwrap();
+        publish_authenticated(&mut mesh, 11, &BoardEvent::Vote {
+            target: 10, actor: [0xee; 16], value: 1
+        }, &identity).unwrap();
+        publish(&mut mesh, 12, &BoardEvent::Vote {
+            target: 10, actor: [0x44; 16], value: 1
+        }).unwrap();
+        let feed = authenticated_feed(&mesh, &members);
+        assert_eq!(feed.posts.len(), 1);
+        assert_eq!(feed.votes.get(&10), Some(&1));
+    }
+
+    #[test]
+    fn authenticated_feed_omits_events_from_unenrolled_keys() {
+        use ed25519_dalek::SigningKey;
+        use crate::identity::DeviceIdentity;
+        let identity = DeviceIdentity::from_signing_key(SigningKey::from_bytes(&[21; 32]));
+        let mut mesh = Mesh::default();
+        publish_authenticated(&mut mesh, 21, &BoardEvent::Post {
+            category: 0, created: 1, handle: 1, title: "post".into(), body: "not enrolled".into()
+        }, &identity).unwrap();
+        assert!(authenticated_feed(&mesh, &MembershipRegistry::default()).posts.is_empty());
+    }
 
     #[test] fn codec_roundtrips_all_event_kinds() {
         let events=vec![
