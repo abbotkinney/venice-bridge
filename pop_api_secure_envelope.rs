@@ -118,9 +118,6 @@ pub fn open(envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry)-
  Ok((sender,id,plaintext))
 }
 
-/// Implementations must atomically claim (sender, message_id) and persist the
-/// claim. Return Ok(false) for a duplicate; return ReplayStoreUnavailable if
-/// durable storage cannot safely complete the claim.
 /// Authenticated membership/key-snapshot policy. Implementations must be
 /// backed by a verified membership snapshot, never a discovery/locator list.
 /// Epoch equality prevents silently accepting stale recipient encryption keys.
@@ -159,6 +156,8 @@ pub fn open_authorized<D:AuthenticatedKeyDirectory>(
  Ok(opened)
 }
 
+/// Implementations must atomically claim (sender, message_id) and persist the
+/// claim. Return Ok(false) for a duplicate; fail closed if durable storage fails.
 pub trait ReplayStore {
  fn claim_once(&mut self,sender:NodeId,message_id:[u8;16])->Result<bool,Error>;
 }
@@ -266,6 +265,57 @@ mod tests {
   let mut reopened=FileReplayStore::open(&dir).unwrap();
   assert!(!reopened.claim_once(sender,id).unwrap());
   let _=std::fs::remove_dir_all(&dir);
+ }
+ struct TestDirectory { key:CertifiedKey, revoked:BTreeSet<NodeId>, epoch:u32 }
+ impl AuthenticatedKeyDirectory for TestDirectory {
+  fn current_encryption_key(&self,node:&NodeId)->Option<CertifiedKey>{if *node==self.key.node_id{Some(self.key.clone())}else{None}}
+  fn is_revoked(&self,node:&NodeId)->bool{self.revoked.contains(node)}
+  fn is_epoch_current(&self,node:&NodeId,epoch:u32)->bool{*node==self.key.node_id && epoch==self.epoch}
+ }
+ #[derive(Default)] struct TestTransaction { seen:BTreeSet<(NodeId,[u8;16])>, applied:Vec<Vec<u8>> }
+ impl MessageTransaction for TestTransaction {
+  fn commit_once(&mut self,sender:NodeId,id:[u8;16],plaintext:&[u8])->Result<(),Error>{
+   if !self.seen.insert((sender,id)){return Err(Error::Replay)}
+   self.applied.push(plaintext.to_vec());Ok(())
+  }
+ }
+ fn secure_fixture()->(SigningKey,DeviceKey,Enrollment,MembershipRegistry,TestDirectory){
+  let sender=SigningKey::from_bytes(&[13;32]);
+  let recipient_identity=SigningKey::from_bytes(&[14;32]);
+  let recipient=DeviceKey::generate(&recipient_identity,7).unwrap();
+  let recipient_enrollment=Enrollment::from_public_key(recipient_identity.verifying_key().to_bytes());
+  let mut members=MembershipRegistry::default();
+  members.enroll(Enrollment::from_public_key(sender.verifying_key().to_bytes())).unwrap();
+  members.enroll(recipient_enrollment).unwrap();
+  let directory=TestDirectory{key:recipient.certificate.clone(),revoked:BTreeSet::new(),epoch:7};
+  (sender,recipient,Enrollment::from_public_key(recipient_identity.verifying_key().to_bytes()),members,directory)
+ }
+ #[test] fn authorized_open_rejects_stale_epoch_and_revoked_recipient(){
+  let (sender,recipient,enrollment,members,mut directory)=secure_fixture();
+  let sealed=seal(b"epoch protected",&sender,&recipient.certificate,&enrollment).unwrap();
+  directory.epoch=6;
+  assert_eq!(open_authorized(&sealed,&recipient,&members,&directory),Err(Error::InvalidKeyCertificate));
+  directory.epoch=7;directory.revoked.insert(recipient.certificate.node_id);
+  assert_eq!(open_authorized(&sealed,&recipient,&members,&directory),Err(Error::InvalidKeyCertificate));
+ }
+ #[test] fn authorized_open_rejects_revoked_sender_and_wrong_directory_key(){
+  let (sender,recipient,enrollment,members,mut directory)=secure_fixture();
+  let sealed=seal(b"authorized",&sender,&recipient.certificate,&enrollment).unwrap();
+  let sender_id=crate::node_id_from_ed25519_public_key(&sender.verifying_key().to_bytes());
+  directory.revoked.insert(sender_id);
+  assert_eq!(open_authorized(&sealed,&recipient,&members,&directory),Err(Error::SenderNotEnrolled));
+  directory.revoked.clear();
+  directory.key.public=[99;32];
+  assert_eq!(open_authorized(&sealed,&recipient,&members,&directory),Err(Error::InvalidKeyCertificate));
+ }
+ #[test] fn authorized_transaction_commits_once(){
+  let (sender,recipient,enrollment,members,directory)=secure_fixture();
+  let sealed=seal(b"commit me",&sender,&recipient.certificate,&enrollment).unwrap();
+  let mut tx=TestTransaction::default();
+  assert_eq!(open_and_commit(&sealed,&recipient,&members,&directory,&mut tx),Ok(()));
+  assert_eq!(tx.applied,vec![b"commit me".to_vec()]);
+  assert_eq!(open_and_commit(&sealed,&recipient,&members,&directory,&mut tx),Err(Error::Replay));
+  assert_eq!(tx.applied.len(),1);
  }
  #[test] fn encrypted_authenticated_roundtrip_and_replay(){
   let sender=SigningKey::from_bytes(&[3;32]);let recipient_id=SigningKey::from_bytes(&[4;32]);
