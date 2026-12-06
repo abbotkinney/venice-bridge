@@ -18,7 +18,7 @@ const WEB_BIN_TMP: &str = "/usr/share/icecast2/web/.np.bin.tmp";
 const WEB_BIN_OUT: &str = "/usr/share/icecast2/web/np.bin";
 const MIN_HMAC_KEY_BYTES: usize = 32;
 const TELEMETRY_SOCK: &str = "/run/venice-radio/telemetry.sock";
-const EVENTS_BIND: &str = "127.0.0.1:8781";
+const EVENTS_BIND: &str = "0.0.0.0:8781";
 type EventHub = Arc<Mutex<Vec<mpsc::Sender<String>>>>;
 
 #[repr(C)]
