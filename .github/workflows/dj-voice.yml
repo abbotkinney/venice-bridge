@@ -5,6 +5,7 @@ on:
     branches: [rebuild/venice-workspace-1.0]
     paths:
       - 'etc/liquidsoap/dj_voice.liq'
+      - 'etc/liquidsoap/venice_playout.liq'
       - 'services/dj_voice/**'
       - 'tests/test_dj_voice_worker.py'
       - 'deploy/systemd/venice-dj-voice.service'
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - 'etc/liquidsoap/dj_voice.liq'
+      - 'etc/liquidsoap/venice_playout.liq'
       - 'services/dj_voice/**'
       - 'tests/test_dj_voice_worker.py'
       - 'deploy/systemd/venice-dj-voice.service'
