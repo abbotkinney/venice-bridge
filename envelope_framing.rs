@@ -190,14 +190,6 @@ impl GatewayKeyring {
         }
         self.keys.get(gateway).ok_or(EnvelopeError::GatewayNotEnrolled)
     }
-
-    /// Iterate over the currently accepted public gateway keys.
-    ///
-    /// This exposes only signed public-key records; gateway private secrets
-    /// are never stored in or returned by the keyring.
-    pub fn all_keys(&self) -> impl Iterator<Item = &GatewayEncryptionKey> {
-        self.keys.values()
-    }
 }
 
 // ===================================================================
@@ -704,11 +696,6 @@ mod tests {
         );
         ring.accept(n.key(3), &n.membership).unwrap();
         assert_eq!(ring.key_for(&n.gateway_id, &n.membership).unwrap().key_epoch, 3);
-
-        let public_keys: Vec<_> = ring.all_keys().collect();
-        assert_eq!(public_keys.len(), 1);
-        assert_eq!(public_keys[0].gateway, n.gateway_id);
-        assert_eq!(public_keys[0].key_epoch, 3);
     }
 
     // ---- Sealing ----
