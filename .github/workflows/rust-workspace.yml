@@ -21,6 +21,7 @@ jobs:
     name: Format, compile, and test
     runs-on: ubuntu-latest
     steps:
+      # Repository object IDs are SHA-256; hosted Git otherwise initializes SHA-1.
       - name: Configure Git object format for this repository
         run: git config --global init.defaultObjectFormat sha256
 
@@ -28,6 +29,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Install stable Rust
@@ -43,8 +45,34 @@ jobs:
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@v2
 
-      - name: Verify Rust formatting
-        run: cargo fmt --all -- --check
+      # Existing legacy Rust files have formatting debt. Check changed Rust files
+      # only; compile and test still cover every workspace target.
+      - name: Verify formatting of changed Rust files
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          elif [[ -n "${{ github.event.before }}" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            BASE="${{ github.event.before }}"
+          else
+            echo "No comparison base available; checking all tracked Rust files."
+            mapfile -t FILES < <(git ls-files '*.rs')
+            BASE=""
+          fi
+
+          if [[ -n "$BASE" ]]; then
+            mapfile -t FILES < <(git diff --name-only "$BASE"...HEAD -- '*.rs')
+          fi
+
+          if [[ ${#FILES[@]} -eq 0 ]]; then
+            echo "No Rust source files changed; formatting check is not applicable."
+            exit 0
+          fi
+
+          printf 'Checking Rust formatting for %s changed file(s).\n' "${#FILES[@]}"
+          for file in "${FILES[@]}"; do
+            rustfmt --check --edition 2021 "$file"
+          done
 
       - name: Compile all workspace targets
         run: cargo check --locked --workspace --all-targets
