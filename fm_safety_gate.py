@@ -1,11 +1,27 @@
 import json
 import os
 import subprocess
+import socket
 
 CONFIG_PATH = "/etc/venice-radio/fm_profile.json"
 LOCK_ACK_PATH = "/etc/venice-radio/OPERATOR_AUTHORIZED"
 
 ALLOWED_PART15_FREQS = {91.9, 107.9}
+TELEMETRY_SOCK = "/run/venice-radio/telemetry.sock"
+
+
+def emit_gate_status(armed: bool, status: str) -> None:
+    """Publish an observational status event; never changes the safety decision."""
+    payload = json.dumps({
+        "type": "fm_gate",
+        "armed": armed,
+        "status": status[:160],
+    }, separators=(",", ":")).encode("utf-8")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(payload, TELEMETRY_SOCK)
+    except OSError:
+        pass
 
 
 def verify_and_arm_fm() -> bool:
@@ -37,7 +53,9 @@ def verify_and_arm_fm() -> bool:
 
 
 if __name__ == "__main__":
-    if verify_and_arm_fm():
+    armed = verify_and_arm_fm()
+    emit_gate_status(armed, "Safety checks passed" if armed else "Fail-closed: safety checks failed")
+    if armed:
         subprocess.run(["amixer", "-c", "1", "sset", "PCM", "unmute"], check=False)
     else:
         subprocess.run(["amixer", "-c", "1", "sset", "PCM", "mute"], check=False)
