@@ -2291,7 +2291,7 @@ mod glue_accessor_tests {
             ActionKind::CustodyPersisted, ActionResult::Success, [51; 32], &witness_key,
         );
         let receipt_id = evidence.insert(receipt);
-        let mut post = PrudencePost {
+        let post = PrudencePost {
             version: 1, author: author.node_id, previous_hash: [0; 32], seq: 0,
             hlc: HlcTimestamp { physical_ms: 1, logical: 0 }, wall_time_hint_ms: 1,
             action: ActionKind::CustodyPersisted, subject_hash: [50; 32], policy_version: 1,
