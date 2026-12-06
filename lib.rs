@@ -23,6 +23,7 @@ pub mod mesh;
 pub mod board;
 pub mod identity;
 pub mod ledger_policy;
+pub mod transport;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
