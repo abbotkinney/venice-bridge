@@ -132,7 +132,7 @@ fn publish_event(hub: &EventHub, payload: String) {
         let _ = fs::create_dir_all(parent);
     }
     if let Ok(mut journal) = fs::OpenOptions::new().create(true).append(true).open(EVENT_JOURNAL) {
-        let record = format!("{}\\n", payload);
+        let record = format!("{}\n", payload);
         if journal.write_all(record.as_bytes()).is_err() {
             eprintln!("[RUST-BUS] WARNING: event journal append failed");
         } else if journal.sync_data().is_err() {
