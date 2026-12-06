@@ -1,0 +1,755 @@
+﻿Give this to manus for the clock 
+
+
+Here are the complete, copy-pasteable files from the latest revision (including the database migration script, updated clock daemon NTS parser, controlled preflight lifecycle test, updated soak watcher, and 3-tuple caller updates).
+________________
+
+
+1. SQLite Migration & Schema Verification (scripts/migrate_and_verify_db.py)
+Safely adds missing columns (lease_boot_id, aead_nonce, select_clock_seq, etc.) to an existing outbox.sqlite3 database and verifies PRAGMA table_info(outbox).
+python
+import sqlite3
+from pathlib import Path
+
+
+from policy import DEFAULT_POLICY_PATH, load_policy
+
+
+REQUIRED_COLUMNS = {
+    "seq": "INTEGER",
+    "envelope_id": "BLOB",
+    "aead_nonce": "BLOB",
+    "envelope_class": "TEXT",
+    "priority": "INTEGER",
+    "payload_bytes": "INTEGER",
+    "payload_hash": "BLOB",
+    "envelope_blob": "BLOB",
+    "created_at": "INTEGER",
+    "not_before": "INTEGER",
+    "expires_at": "INTEGER",
+    "state": "TEXT",
+    "window_id": "TEXT",
+    "lease_owner": "TEXT",
+    "lease_boot_id": "TEXT",
+    "lease_until_mono_ns": "INTEGER",
+    "select_clock_seq": "INTEGER",
+    "select_clock_boot_id": "TEXT",
+    "select_uncertainty_ms": "INTEGER",
+    "attempts": "INTEGER",
+    "last_error": "TEXT",
+    "policy_hash": "TEXT",
+    "first_queued_at": "TEXT",
+    "submitted_at": "TEXT",
+    "reconciled_at": "TEXT",
+    "submit_clock_state": "TEXT",
+    "submit_uncertainty_ms": "INTEGER",
+    "created_mono_ns": "INTEGER",
+    "updated_mono_ns": "INTEGER",
+}
+
+
+
+
+def migrate_and_verify(db_path: Path) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(str(db_path), timeout=10.0) as conn:
+        from outbox_store import SCHEMA_SQL
+        conn.executescript(SCHEMA_SQL)
+
+
+        existing = {
+            row[1]: row[2].upper()
+            for row in conn.execute("PRAGMA table_info(outbox);").fetchall()
+        }
+
+
+        added = []
+        for col, col_type in REQUIRED_COLUMNS.items():
+            if col not in existing:
+                conn.execute(f"ALTER TABLE outbox ADD COLUMN {col} {col_type};")
+                added.append(col)
+
+
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_outbox_aead_nonce ON outbox (aead_nonce) WHERE aead_nonce IS NOT NULL;"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_outbox_lease ON outbox (state, lease_boot_id, lease_until_mono_ns);"
+        )
+
+
+        verified = {
+            row[1]: row[2].upper()
+            for row in conn.execute("PRAGMA table_info(outbox);").fetchall()
+        }
+        missing = set(REQUIRED_COLUMNS.keys()) - set(verified.keys())
+        if missing:
+            raise RuntimeError(f"SQLite schema verification failed; missing columns: {sorted(missing)}")
+
+
+    print(f"PASS: {db_path} verified ({len(verified)} columns). Added during migration: {added or 'none'}.")
+
+
+
+
+if __name__ == "__main__":
+    policy, _ = load_policy(DEFAULT_POLICY_PATH)
+    migrate_and_verify(Path(policy["outbox"]["db_path"]))
+
+
+Use code with caution.
+________________
+
+
+2. Full Clock Daemon with Defensive NTS Check (services/clock/clock-service.py)
+Writes nts_authenticated, nts_diag, utc_epoch, boot_id, and policy_hash atomically with 0640 permissions.
+python
+import json
+import os
+import socket
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+from policy import DEFAULT_POLICY_PATH, load_policy
+
+
+
+
+def get_boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+    except Exception:
+        return "unknown-boot"
+
+
+
+
+def notify_systemd(msg: str) -> None:
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+        sock.sendto(msg.encode("utf-8"), addr)
+
+
+
+
+def check_chrony_nts() -> tuple[bool, str]:
+    """
+    Defensively inspects `chronyc -c authdata`.
+    Returns (nts_authenticated, diagnostic_status).
+    """
+    try:
+        out = subprocess.check_output(["chronyc", "-c", "authdata"], text=True, timeout=2).strip()
+    except Exception as exc:
+        return False, f"authdata_cmd_error:{type(exc).__name__}"
+
+
+    if not out:
+        return False, "authdata_empty"
+
+
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 9:
+            return False, f"authdata_unexpected_columns:{len(parts)}"
+        mode = parts[1]
+        try:
+            key_id = int(parts[2])
+            cookies = int(parts[8])
+        except ValueError:
+            return False, "authdata_non_numeric_fields"
+
+
+        if mode == "NTS" and key_id > 0 and cookies > 0:
+            return True, "nts_active"
+
+
+    return False, "no_valid_nts_cookies"
+
+
+
+
+def probe_time_sources() -> tuple[bool, bool, str, int, list[str]]:
+    """Returns (is_synced, nts_authenticated, nts_diag, uncertainty_ms, sources)."""
+    try:
+        out = subprocess.check_output(["chronyc", "-c", "tracking"], text=True, timeout=2).strip()
+        parts = out.split(",")
+        if len(parts) >= 14 and parts[13] != "Not synchronised":
+            root_delay_ms = float(parts[10]) * 1000.0
+            root_disp_ms = float(parts[11]) * 1000.0
+            uncertainty_ms = max(1, int(root_disp_ms + (root_delay_ms / 2.0)))
+            nts_ok, nts_diag = check_chrony_nts()
+            sources = ["chrony_nts", "rtc"] if nts_ok else ["chrony_ntp", "rtc"]
+            return True, nts_ok, nts_diag, uncertainty_ms, sources
+    except Exception:
+        pass
+
+
+    try:
+        out = subprocess.check_output(
+            ["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+            text=True,
+            timeout=2,
+        ).strip()
+        if out == "yes":
+            return True, False, "timesyncd_no_nts", 500, ["systemd-timesyncd", "rtc"]
+    except Exception:
+        pass
+
+
+    return False, False, "not_synced", 0, []
+
+
+
+
+def read_lkg(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+
+
+def atomic_write_json(path: Path, payload: dict, mode: int = 0o640) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+        f.flush()
+        os.fchmod(f.fileno(), mode)
+        os.fsync(f.fileno())
+    os.replace(tmp_path, path)
+
+
+
+
+def main() -> None:
+    policy, policy_hash = load_policy(DEFAULT_POLICY_PATH)
+    boot_id = get_boot_id()
+
+
+    status_path = Path(policy["status_output_path"])
+    lkg_path = Path(policy["lkg_record_path"])
+    thresholds = policy["thresholds_ms"]
+    drift_cfg = policy["drift_model"]
+    poll_sec = float(policy["poll_interval_sec"])
+
+
+    status_seq = 0
+    notify_systemd("READY=1")
+    next_poll = time.monotonic()
+
+
+    while True:
+        next_poll += poll_sec
+        mono_ns = time.monotonic_ns()
+        now_utc = datetime.now(timezone.utc)
+        now_epoch = now_utc.timestamp()
+        status_seq += 1
+
+
+        synced, nts_ok, nts_diag, measured_unc_ms, sources = probe_time_sources()
+
+
+        if synced:
+            uncertainty_ms = measured_unc_ms
+            if nts_ok and uncertainty_ms <= thresholds["verified_max"]:
+                state = "verified"
+            else:
+                state = "synchronized"
+
+
+            lkg_record = {
+                "boot_id": boot_id,
+                "utc_epoch": now_epoch,
+                "utc_iso": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "observed_at_monotonic_ns": mono_ns,
+                "nts_authenticated": nts_ok,
+                "sources": sources,
+                "uncertainty_ms": uncertainty_ms,
+            }
+            atomic_write_json(lkg_path, lkg_record, mode=0o600)
+        else:
+            nts_ok = False
+            lkg = read_lkg(lkg_path)
+            same_boot = (
+                lkg is not None
+                and boot_id != "unknown-boot"
+                and lkg.get("boot_id") == boot_id
+            )
+            if (
+                same_boot
+                and isinstance(lkg.get("observed_at_monotonic_ns"), int)
+                and isinstance(lkg.get("utc_epoch"), (int, float))
+                and isinstance(lkg.get("uncertainty_ms"), int)
+                and mono_ns >= lkg["observed_at_monotonic_ns"]
+                and now_epoch >= lkg["utc_epoch"]
+            ):
+                elapsed_ms = (mono_ns - lkg["observed_at_monotonic_ns"]) / 1_000_000.0
+                drift_ms = (elapsed_ms * drift_cfg["drift_ppm"]) / 1_000_000.0
+                uncertainty_ms = int(
+                    lkg["uncertainty_ms"] + drift_cfg["base_offline_uncertainty_ms"] + drift_ms
+                )
+                sources = ["estimated_from_lkg"]
+                state = (
+                    "estimated"
+                    if uncertainty_ms <= thresholds["estimated_max"]
+                    else "unsynchronized"
+                )
+            else:
+                state = "unsynchronized"
+                uncertainty_ms = 999_999_999
+                sources = []
+
+
+        status_doc = {
+            "schema": 1,
+            "bridge_id": policy["bridge_id"],
+            "boot_id": boot_id,
+            "policy_hash": policy_hash,
+            "status_seq": status_seq,
+            "utc_epoch": now_epoch,
+            "utc_now": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "monotonic_now_ns": mono_ns,
+            "observed_at_monotonic_ns": mono_ns,
+            "state": state,
+            "nts_authenticated": nts_ok,
+            "nts_diag": nts_diag,
+            "uncertainty_ms": uncertainty_ms,
+            "sources": sources,
+        }
+
+
+        atomic_write_json(status_path, status_doc, mode=0o640)
+        notify_systemd(f"WATCHDOG=1\nSTATUS=state={state} nts={nts_ok} uncertainty_ms={uncertainty_ms}")
+
+
+        remaining = next_poll - time.monotonic()
+        if remaining > 0:
+            time.sleep(remaining)
+        else:
+            next_poll = time.monotonic()
+
+
+
+
+if __name__ == "__main__":
+    main()
+
+
+Use code with caution.
+________________
+
+
+3. Controlled Preflight Lifecycle Test (scripts/soak_preflight.py)
+Runs enqueue → select → mark_submitted → forged ACK (403) → valid ACK (200) → direct SQLite reconciled & cleared BLOB check, using reserved class "preflight-test" and handling the 3-tuple return from evaluate_envelope().
+python
+import binascii
+import grp
+import hashlib
+import hmac
+import os
+import pwd
+import stat
+import struct
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+from binary_status_server import unpack_binary_status
+from envelope_validator import audited_now_epoch, current_kernel_boot_id, evaluate_envelope, load_valid_clock
+from migrate_and_verify_db import migrate_and_verify
+from outbox_store import BinaryOutboxStore, FTW_HEADER_FMT
+from policy import DEFAULT_POLICY_PATH, load_policy
+
+
+
+
+def assert_mode_and_group(path: Path, expected_mode: int, expected_group: str = "venice-bridge") -> None:
+    st = os.stat(path)
+    actual_mode = stat.S_IMODE(st.st_mode)
+    assert actual_mode == expected_mode, f"{path}: expected mode {oct(expected_mode)}, got {oct(actual_mode)}"
+    actual_group = grp.getgrgid(st.st_gid).gr_name
+    assert actual_group == expected_group, f"{path}: expected group {expected_group}, got {actual_group}"
+
+
+
+
+def run_controlled_lifecycle_test() -> None:
+    policy, policy_hash = load_policy(DEFAULT_POLICY_PATH)
+    status_path = Path(policy["status_output_path"])
+    key_path = Path(policy["status_server"]["ack_hmac_key_path"])
+    db_path = Path(policy["outbox"]["db_path"])
+    host = policy["status_server"]["bind_host"]
+    port = int(policy["status_server"]["bind_port"])
+    base_url = f"http://{host}:{port}"
+
+
+    # 1. Verify permissions, group ownership, and key readability
+    assert_mode_and_group(DEFAULT_POLICY_PATH, 0o640)
+    assert_mode_and_group(status_path, 0o640)
+    assert_mode_and_group(key_path, 0o640)
+    assert os.access(key_path, os.R_OK), f"Current user ({pwd.getpwuid(os.getuid()).pw_name}) cannot read {key_path}"
+
+
+    # 2. Verify SQLite schema columns before touching outbox
+    migrate_and_verify(db_path)
+
+
+    # 3. Verify clock-status.json contains all required fields
+    clock, err = load_valid_clock(
+        status_path,
+        int(policy["max_status_age_ms"]),
+        expected_bridge_id=policy["bridge_id"],
+        expected_policy_hash=policy_hash,
+    )
+    assert clock is not None, f"Clock validation failed: {err}"
+    for req_key in ("utc_epoch", "policy_hash", "boot_id", "nts_authenticated"):
+        assert req_key in clock, f"Missing required field in clock-status.json: {req_key}"
+
+
+    now_ep = int(audited_now_epoch(clock))
+
+
+    # 4. Verify live GET /status.bin binary frame
+    with urllib.request.urlopen(f"{base_url}/status.bin", timeout=3) as resp:
+        assert resp.status == 200
+        decoded = unpack_binary_status(resp.read())
+        assert decoded["clock_state"] == clock["state"]
+
+
+    # 5. Controlled lifecycle test using reserved 'preflight-test' class
+    store = BinaryOutboxStore(db_path)
+    env_id = os.urandom(12)
+    aead_nonce = os.urandom(12)
+    ciphertext_and_tag = os.urandom(32)
+    header = struct.pack(
+        FTW_HEADER_FMT,
+        b"FTW",
+        1,
+        env_id,
+        aead_nonce,
+        now_ep - 5,
+        now_ep - 1,
+        now_ep + 300,
+    )
+    ftw_frame = header + ciphertext_and_tag
+    payload_hash = hashlib.sha256(ftw_frame).digest()
+
+
+    ok, reason, audited_clk = evaluate_envelope(
+        {"created_at": now_ep - 5, "not_before": now_ep - 1, "expires_at": now_ep + 300},
+        policy=policy,
+        policy_hash=policy_hash,
+    )
+    assert ok and audited_clk is not None, f"evaluate_envelope failed: {reason}"
+
+
+    seq = store.enqueue(ftw_frame, "preflight-test", policy_hash, "custody-receipts")
+    assert seq > 0
+
+
+    window = {
+        "window_id": "preflight-smoke-window",
+        "allowed_classes": ["preflight-test"],
+        "max_bytes": 10000,
+    }
+    batch = store.select_batch_for_window(window, policy, policy_hash, worker_id="preflight")
+    claimed = [item for item in batch if item["seq"] == seq]
+    assert len(claimed) == 1, "Failed to claim synthetic preflight frame"
+
+
+    submitted = store.mark_submitted(
+        seq,
+        claimed[0]["lease_owner"],
+        current_kernel_boot_id(),
+        clock,
+        policy_hash,
+    )
+    assert submitted, "Lease-guarded mark_submitted failed"
+
+
+    env_hex = binascii.hexlify(env_id).decode("ascii")
+    hash_hex = binascii.hexlify(payload_hash).decode("ascii")
+
+
+    # 5a. Forged ACK against live server must return HTTP 403
+    forged_body = f"ACK-V1\n{env_hex}\n{hash_hex}\nlocal-preflight\n{now_ep}\n{'0' * 64}".encode("utf-8")
+    req_forged = urllib.request.Request(f"{base_url}/ack", data=forged_body, method="POST")
+    try:
+        urllib.request.urlopen(req_forged, timeout=3)
+        raise AssertionError("Forged ACK unexpectedly succeeded")
+    except urllib.error.HTTPError as e:
+        assert e.code == 403, f"Expected HTTP 403 for forged ACK, got {e.code}"
+
+
+    # 5b. Valid HMAC ACK against live server must return HTTP 200
+    secret = key_path.read_bytes().strip()
+    canonical = f"ACK-V1\n{env_hex}\n{hash_hex}\nlocal-preflight\n{now_ep}".encode("utf-8")
+    sig = hmac.new(secret, canonical, hashlib.sha256).hexdigest()
+    valid_body = f"ACK-V1\n{env_hex}\n{hash_hex}\nlocal-preflight\n{now_ep}\n{sig}".encode("utf-8")
+    req_valid = urllib.request.Request(f"{base_url}/ack", data=valid_body, method="POST")
+    with urllib.request.urlopen(req_valid, timeout=3) as resp:
+        assert resp.status == 200 and resp.read() == b"\x06"
+
+
+    # 5c. Assert final database row state and cleared BLOB
+    row = store.conn.execute(
+        "SELECT state, envelope_blob FROM outbox WHERE seq = ?",
+        (seq,),
+    ).fetchone()
+    assert row is not None and row["state"] == "reconciled", f"Expected reconciled state, got {row['state']}"
+    assert bytes(row["envelope_blob"]) == b"", "Expected active envelope_blob to be cleared"
+
+
+    print("PASS: Controlled lifecycle verification succeeded (schema, permissions, 3-tuple gate, 403/200 ACK, DB state).")
+
+
+
+
+if __name__ == "__main__":
+    run_controlled_lifecycle_test()
+
+
+Use code with caution.
+________________
+
+
+4. Updated Read-Only Daily Soak Watcher (scripts/soak_watcher.py)
+Monitors venice-weather.timer (plus last venice-weather.service invocation), logs raw chronyc -c authdata output, and opens outbox.sqlite3 strictly read-only (mode=ro).
+python
+import json
+import sqlite3
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+from envelope_validator import current_kernel_boot_id, load_valid_clock
+from policy import DEFAULT_POLICY_PATH, load_policy
+
+
+SERVICES = [
+    "venice-clock.service",
+    "venice-status.service",
+    "venice-weather.timer",
+]
+
+
+
+
+def get_service_health(unit: str) -> str:
+    try:
+        out = subprocess.check_output(
+            ["systemctl", "show", unit, "-p", "ActiveState", "-p", "SubState", "-p", "NRestarts"],
+            text=True,
+            timeout=2,
+        ).strip()
+        kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        return f"{kv.get('ActiveState')}/{kv.get('SubState')} (restarts={kv.get('NRestarts', '0')})"
+    except Exception as exc:
+        return f"error ({type(exc).__name__})"
+
+
+
+
+def get_last_weather_run() -> str:
+    try:
+        out = subprocess.check_output(
+            ["systemctl", "show", "venice-weather.service", "-p", "Result", "-p", "ExecMainExitTimestamp"],
+            text=True,
+            timeout=2,
+        ).strip()
+        kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        return f"result={kv.get('Result')} at={kv.get('ExecMainExitTimestamp') or 'never'}"
+    except Exception as exc:
+        return f"error ({type(exc).__name__})"
+
+
+
+
+def get_chrony_selected_source() -> str:
+    try:
+        out = subprocess.check_output(["chronyc", "-n", "sources"], text=True, timeout=2).strip()
+        for line in out.splitlines():
+            if line.startswith("^*"):
+                return line.strip()
+        return "none_selected"
+    except Exception as exc:
+        return f"error ({type(exc).__name__})"
+
+
+
+
+def get_nts_raw() -> str:
+    try:
+        out = subprocess.check_output(["chronyc", "-c", "authdata"], text=True, timeout=2).strip()
+        return " | ".join(out.splitlines()) if out else "empty"
+    except Exception as exc:
+        return f"error ({type(exc).__name__})"
+
+
+
+
+def run_report() -> str:
+    policy, policy_hash = load_policy(DEFAULT_POLICY_PATH)
+    now_utc = datetime.now(timezone.utc)
+    now_str = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_epoch = int(now_utc.timestamp())
+    now_mono = time.monotonic_ns()
+    cur_boot = current_kernel_boot_id()
+
+
+    lines = [
+        f"=== VENICE BRIDGE SOAK CHECK @ {now_str} ===",
+        f"Bridge ID      : {policy['bridge_id']}",
+        f"Kernel Boot ID : {cur_boot}",
+        f"Policy Hash    : {policy_hash[:23]}...",
+    ]
+
+
+    status_path = Path(policy["status_output_path"])
+    clock, err = load_valid_clock(
+        status_path,
+        int(policy["max_status_age_ms"]),
+        expected_bridge_id=policy["bridge_id"],
+        expected_policy_hash=policy_hash,
+    )
+    if clock:
+        status_age_ms = int((now_mono - clock["observed_at_monotonic_ns"]) / 1_000_000)
+        lines.append(
+            f"Clock State    : {clock['state']} | nts={clock['nts_authenticated']} "
+            f"({clock.get('nts_diag', 'n/a')}) | uncertainty={clock['uncertainty_ms']}ms | "
+            f"seq={clock['status_seq']} | file_age={status_age_ms}ms"
+        )
+    else:
+        lines.append(f"Clock State    : INVALID ({err})")
+
+
+    lines.append(f"Chrony Source  : {get_chrony_selected_source()}")
+    lines.append(f"Chrony AuthRaw : {get_nts_raw()}")
+
+
+    for svc in SERVICES:
+        lines.append(f"Daemon Health  : {svc:<24} -> {get_service_health(svc)}")
+    lines.append(f"Weather Last   : {get_last_weather_run()}")
+
+
+    db_path = Path(policy["outbox"]["db_path"])
+    wal_path = Path(str(db_path) + "-wal")
+    if db_path.exists():
+        db_bytes = db_path.stat().st_size
+        wal_bytes = wal_path.stat().st_size if wal_path.exists() else 0
+        lines.append(f"SQLite Size    : db={db_bytes}B | wal={wal_bytes}B")
+
+
+        try:
+            ro_uri = f"file:{db_path}?mode=ro"
+            with sqlite3.connect(ro_uri, uri=True, timeout=5.0) as conn:
+                conn.row_factory = sqlite3.Row
+
+
+                state_rows = conn.execute(
+                    "SELECT state, COUNT(*) AS cnt FROM outbox GROUP BY state ORDER BY state"
+                ).fetchall()
+                counts = ", ".join(f"{r['state']}={r['cnt']}" for r in state_rows) if state_rows else "empty"
+                lines.append(f"Outbox States  : {counts}")
+
+
+                oldest = conn.execute(
+                    """
+                    SELECT seq, state, created_at, first_queued_at
+                    FROM outbox
+                    WHERE state IN ('queued', 'selected_for_window', 'submitted', 'provider_accepted', 'failed_retryable')
+                    ORDER BY seq ASC LIMIT 1
+                    """
+                ).fetchone()
+                if oldest:
+                    age_sec = max(0, now_epoch - int(oldest["created_at"]))
+                    lines.append(
+                        f"Oldest Pending : seq={oldest['seq']} state={oldest['state']} "
+                        f"queued={oldest['first_queued_at']} (age={age_sec}s)"
+                    )
+                else:
+                    lines.append("Oldest Pending : none")
+
+
+                lease_row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) AS active_leases,
+                        SUM(CASE WHEN lease_boot_id != ? OR lease_until_mono_ns < ? THEN 1 ELSE 0 END) AS expired_leases
+                    FROM outbox
+                    WHERE state = 'selected_for_window'
+                    """,
+                    (cur_boot, now_mono),
+                ).fetchone()
+                lines.append(
+                    f"Lease Status   : active={lease_row['active_leases'] or 0} | "
+                    f"expired_or_stale_boot={lease_row['expired_leases'] or 0}"
+                )
+
+
+                err_rows = conn.execute(
+                    """
+                    SELECT seq, state, last_error
+                    FROM outbox
+                    WHERE last_error IS NOT NULL
+                    ORDER BY updated_mono_ns DESC LIMIT 5
+                    """
+                ).fetchall()
+                if err_rows:
+                    err_str = "; ".join(f"seq={r['seq']}({r['state']}):{r['last_error']}" for r in err_rows)
+                    lines.append(f"Recent Errors  : {err_str}")
+                else:
+                    lines.append("Recent Errors  : none")
+        except Exception as exc:
+            lines.append(f"Outbox Audit   : error ({type(exc).__name__})")
+    else:
+        lines.append("Outbox DB      : not initialized yet")
+
+
+    ptr_path = Path(policy["weather"]["ssd_output_dir"]) / "latest-pointer.json"
+    if ptr_path.exists():
+        try:
+            ptr = json.loads(ptr_path.read_text(encoding="utf-8"))
+            lines.append(
+                f"NWS Weather    : captured={ptr.get('captured_at')} | alerts={ptr.get('alert_count', 0)}"
+            )
+        except Exception:
+            lines.append("NWS Weather    : pointer malformed")
+    else:
+        lines.append("NWS Weather    : no snapshot yet")
+
+
+    lines.append("")
+    report = "\n".join(lines)
+
+
+    log_path = Path("/var/lib/venice-bridge/soak-report.log")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(report + "\n")
+
+
+    return report
+
+
+
+
+if __name__ == "__main__":
+    print(run_report())
+
+
+Use code with caution.
+Once you paste these into /opt/venice-bridge/ and run soak_preflight.py, let me know what chronyc -c authdata outputs or if you want any single remaining file (policy.py, envelope_validator.py, outbox_store.py, or binary_status_server.py) pasted cleanly on its own.
