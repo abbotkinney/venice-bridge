@@ -226,8 +226,8 @@ impl ClaimStatusResponse {
         if b[34..36]!=[0,0] || b[60..76].iter().any(|x|*x!=0) || b[79..84].iter().any(|x|*x!=0){return Err(ApiError::InvalidPadding);}
         let classification=b[32]; let points=read_u32(b,36)?;
         if classification>2 || (classification!=2 && points!=0){return Err(ApiError::InvalidEnum);}
-        let action=match read_u16(b,64)? {1=>ActionKind::CustodyPersisted,2=>ActionKind::Forwarded,3=>ActionKind::FinalDeliveryAcknowledged,4=>ActionKind::InvalidPacketRejected,5=>ActionKind::SyncCompleted,6=>ActionKind::TelemetryReported,7=>ActionKind::ConflictDisclosed,_=>return Err(ApiError::InvalidEnum)};
-        let outcome=match b[66] {0=>ActionResult::Success,1=>ActionResult::Rejected,2=>ActionResult::FailedAndReported,3=>ActionResult::Conflict,_=>return Err(ApiError::InvalidEnum)};
+        let action=match read_u16(b,76)? {1=>ActionKind::CustodyPersisted,2=>ActionKind::Forwarded,3=>ActionKind::FinalDeliveryAcknowledged,4=>ActionKind::InvalidPacketRejected,5=>ActionKind::SyncCompleted,6=>ActionKind::TelemetryReported,7=>ActionKind::ConflictDisclosed,_=>return Err(ApiError::InvalidEnum)};
+        let outcome=match b[78] {0=>ActionResult::Success,1=>ActionResult::Rejected,2=>ActionResult::FailedAndReported,3=>ActionResult::Conflict,_=>return Err(ApiError::InvalidEnum)};
         Ok(Self{post_id:array(b,0)?,classification,flags:b[33],points_awarded:points,verified_epoch:read_u32(b,40)?,author:array(b,44)?,action,outcome})
     }
 }
