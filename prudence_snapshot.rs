@@ -10,8 +10,11 @@
 
 use crate::clock::VeniceClock;
 use crate::{
-    ActionKind, ActionResult, Enrollment, EvidenceReceipt, HlcTimestamp,
-    MembershipRegistry, NodeId, PrudenceEngineError, SignedPost,
+    ActionKind, ActionResult, Enrollment, EvidenceReceipt, HlcTimestamp, MembershipRegistry,
+    NodeId, SignedPost,
+};
+use crate::prudence_glue::PrudenceEngineError;
+//
 };
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
