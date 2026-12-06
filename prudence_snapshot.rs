@@ -1,0 +1,244 @@
+//! Crash-safe persistence for the Prudence engine.
+//!
+//! Snapshots contain public enrollment keys, signed evidence receipts, signed
+//! posts, and the local HLC watermark. Point totals are deliberately omitted:
+//! restore recomputes awards by replaying the signed history.
+//!
+//! SHA-256 detects accidental corruption; it is NOT an authenticity mechanism.
+//! Protect the snapshot file and its directory with the host's normal access
+//! controls. This implementation assumes one writer per snapshot path.
+
+use crate::clock::VeniceClock;
+use crate::{
+    ActionKind, ActionResult, Enrollment, EvidenceReceipt, HlcTimestamp,
+    MembershipRegistry, NodeId, PrudenceEngineError, SignedPost,
+};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+const MAGIC: &[u8; 8] = b"VPRSNAP1";
+const VERSION: u16 = 1;
+const MAX_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
+const MAX_RECORDS: usize = 100_000;
+
+#[derive(Debug)]
+pub enum SnapshotError {
+    Io(io::Error),
+    Format(&'static str),
+    Engine(PrudenceEngineError),
+    TooLarge,
+}
+impl std::fmt::Display for SnapshotError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "snapshot I/O: {e}"),
+            Self::Format(e) => write!(f, "invalid snapshot: {e}"),
+            Self::Engine(e) => write!(f, "snapshot restore: {e}"),
+            Self::TooLarge => write!(f, "snapshot exceeds configured size limit"),
+        }
+    }
+}
+impl std::error::Error for SnapshotError {}
+impl From<io::Error> for SnapshotError {
+    fn from(value: io::Error) -> Self { Self::Io(value) }
+}
+impl From<PrudenceEngineError> for SnapshotError {
+    fn from(value: PrudenceEngineError) -> Self { Self::Engine(value) }
+}
+
+impl<C: VeniceClock> super::prudence_glue::PrudenceEngine<C> {
+    /// Atomically replace the target with a checksummed snapshot.
+    pub fn persist_snapshot(&self, path: impl AsRef<Path>) -> Result<(), SnapshotError> {
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        put_u16(&mut out, VERSION);
+        let hlc = self.current_hlc();
+        put_u64(&mut out, hlc.physical_ms);
+        put_u32(&mut out, hlc.logical);
+
+        let enrollments: Vec<_> = self.membership().all_enrollments().collect();
+        let receipts: Vec<_> = self.evidence().all_receipts().collect();
+        let posts: Vec<_> = self.signed_posts().collect();
+        if enrollments.len() > MAX_RECORDS || receipts.len() > MAX_RECORDS || posts.len() > MAX_RECORDS {
+            return Err(SnapshotError::TooLarge);
+        }
+        put_u32(&mut out, enrollments.len() as u32);
+        for enrollment in enrollments {
+            out.extend_from_slice(&enrollment.node_id);
+            out.extend_from_slice(&enrollment.public_key);
+            out.push(u8::from(self.membership().is_trusted(&enrollment.node_id)));
+        }
+        put_u32(&mut out, receipts.len() as u32);
+        for receipt in receipts { encode_receipt(&mut out, receipt); }
+        put_u32(&mut out, posts.len() as u32);
+        for post in posts {
+            let bytes = post.encode_wire();
+            if bytes.len() > u32::MAX as usize { return Err(SnapshotError::TooLarge); }
+            put_u32(&mut out, bytes.len() as u32);
+            out.extend_from_slice(&bytes);
+        }
+        if out.len().saturating_add(32) > MAX_SNAPSHOT_BYTES { return Err(SnapshotError::TooLarge); }
+        let checksum = Sha256::digest(&out);
+        out.extend_from_slice(&checksum);
+
+        let path = path.as_ref();
+        let temp = temporary_path(path);
+        let result = (|| -> Result<(), SnapshotError> {
+            let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temp)?;
+            file.write_all(&out)?;
+            file.sync_all()?;
+            fs::rename(&temp, path)?;
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() { File::open(parent)?.sync_all()?; }
+            }
+            Ok(())
+        })();
+        if result.is_err() { let _ = fs::remove_file(&temp); }
+        result
+    }
+
+    /// Restore into a fresh engine. Signed posts are replayed in per-author
+    /// sequence order; point totals and deduplication indexes are rebuilt.
+    pub fn restore_snapshot(
+        clock: C,
+        path: impl AsRef<Path>,
+        max_remote_ahead_ms: u64,
+    ) -> Result<Self, SnapshotError> {
+        let mut file = File::open(path)?;
+        let size = file.metadata()?.len() as usize;
+        if size > MAX_SNAPSHOT_BYTES || size < MAGIC.len() + 2 + 8 + 4 + 4 + 4 + 32 {
+            return Err(SnapshotError::TooLarge);
+        }
+        let mut bytes = Vec::with_capacity(size);
+        file.read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_SNAPSHOT_BYTES { return Err(SnapshotError::TooLarge); }
+        let payload_len = bytes.len() - 32;
+        let expected = Sha256::digest(&bytes[..payload_len]);
+        if expected.as_slice() != &bytes[payload_len..] {
+            return Err(SnapshotError::Format("checksum mismatch"));
+        }
+        let mut c = Cursor::new(&bytes[..payload_len]);
+        if c.take(8)? != MAGIC { return Err(SnapshotError::Format("bad magic")); }
+        if c.u16()? != VERSION { return Err(SnapshotError::Format("unsupported version")); }
+        let watermark = HlcTimestamp { physical_ms: c.u64()?, logical: c.u32()? };
+
+        let enrollment_count = c.count()?;
+        let mut membership = MembershipRegistry::default();
+        let mut trusted = Vec::<NodeId>::new();
+        for _ in 0..enrollment_count {
+            let node_id = c.array16()?;
+            let public_key = c.array32()?;
+            match c.byte()? {
+                0 => {},
+                1 => trusted.push(node_id),
+                _ => return Err(SnapshotError::Format("invalid trust flag")),
+            }
+            membership.enroll(Enrollment { node_id, public_key })
+                .map_err(|_| SnapshotError::Format("invalid enrollment"))?;
+        }
+        for node_id in trusted {
+            membership.mark_trusted(node_id)
+                .map_err(|_| SnapshotError::Format("trusted member is not enrolled"))?;
+        }
+
+        let mut engine = Self::new(clock, membership);
+        let receipt_count = c.count()?;
+        for _ in 0..receipt_count {
+            let receipt = decode_receipt(&mut c)?;
+            engine.ingest_receipt(receipt)?;
+        }
+
+        let post_count = c.count()?;
+        let mut posts = Vec::with_capacity(post_count);
+        for _ in 0..post_count {
+            let len = c.u32()? as usize;
+            if len > c.remaining() { return Err(SnapshotError::Format("truncated signed post")); }
+            let signed = SignedPost::decode_wire(c.take(len)?)
+                .map_err(|_| SnapshotError::Format("invalid signed-post encoding"))?;
+            posts.push(signed);
+        }
+        c.finish()?;
+
+        // Per-author sequence order is required by AuthorLog. Cross-author
+        // ordering is irrelevant to each independent chain; HLC is restored
+        // separately from the persisted local watermark.
+        posts.sort_by_key(|p| (p.post.author, p.post.seq));
+        for signed in posts { engine.ingest_signed_post(signed, max_remote_ahead_ms)?; }
+        engine.clock_mut().restore_hlc(watermark)
+            .map_err(|e| SnapshotError::Engine(PrudenceEngineError::Clock(e)))?;
+        Ok(engine)
+    }
+}
+
+fn temporary_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".tmp");
+    PathBuf::from(name)
+}
+fn put_u16(out: &mut Vec<u8>, v: u16) { out.extend_from_slice(&v.to_be_bytes()); }
+fn put_u32(out: &mut Vec<u8>, v: u32) { out.extend_from_slice(&v.to_be_bytes()); }
+fn put_u64(out: &mut Vec<u8>, v: u64) { out.extend_from_slice(&v.to_be_bytes()); }
+
+fn encode_receipt(out: &mut Vec<u8>, r: &EvidenceReceipt) {
+    out.extend_from_slice(&r.issuer);
+    out.extend_from_slice(&r.beneficiary);
+    out.extend_from_slice(&r.subject_hash);
+    put_u16(out, r.action as u16);
+    out.push(r.result as u8);
+    out.extend_from_slice(&r.payload_hash);
+    out.extend_from_slice(&r.signature);
+}
+fn decode_receipt(c: &mut Cursor<'_>) -> Result<EvidenceReceipt, SnapshotError> {
+    let issuer = c.array16()?;
+    let beneficiary = c.array16()?;
+    let subject_hash = c.array32()?;
+    let action = match c.u16()? {
+        1 => ActionKind::CustodyPersisted,
+        2 => ActionKind::Forwarded,
+        3 => ActionKind::FinalDeliveryAcknowledged,
+        4 => ActionKind::InvalidPacketRejected,
+        5 => ActionKind::SyncCompleted,
+        6 => ActionKind::TelemetryReported,
+        7 => ActionKind::ConflictDisclosed,
+        _ => return Err(SnapshotError::Format("unknown evidence action")),
+    };
+    let result = match c.byte()? {
+        0 => ActionResult::Success,
+        1 => ActionResult::Rejected,
+        2 => ActionResult::FailedAndReported,
+        3 => ActionResult::Conflict,
+        _ => return Err(SnapshotError::Format("unknown evidence result")),
+    };
+    Ok(EvidenceReceipt {
+        issuer, beneficiary, subject_hash, action, result,
+        payload_hash: c.array32()?,
+        signature: c.array64()?,
+    })
+}
+
+struct Cursor<'a> { bytes: &'a [u8], pos: usize }
+impl<'a> Cursor<'a> {
+    fn new(bytes: &'a [u8]) -> Self { Self { bytes, pos: 0 } }
+    fn remaining(&self) -> usize { self.bytes.len().saturating_sub(self.pos) }
+    fn take(&mut self, n: usize) -> Result<&'a [u8], SnapshotError> {
+        if n > self.remaining() { return Err(SnapshotError::Format("truncated field")); }
+        let start = self.pos; self.pos += n; Ok(&self.bytes[start..self.pos])
+    }
+    fn byte(&mut self) -> Result<u8, SnapshotError> { Ok(self.take(1)?[0]) }
+    fn u16(&mut self) -> Result<u16, SnapshotError> { Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap())) }
+    fn u32(&mut self) -> Result<u32, SnapshotError> { Ok(u32::from_be_bytes(self.take(4)?.try_into().unwrap())) }
+    fn u64(&mut self) -> Result<u64, SnapshotError> { Ok(u64::from_be_bytes(self.take(8)?.try_into().unwrap())) }
+    fn array16(&mut self) -> Result<[u8; 16], SnapshotError> { Ok(self.take(16)?.try_into().unwrap()) }
+    fn array32(&mut self) -> Result<[u8; 32], SnapshotError> { Ok(self.take(32)?.try_into().unwrap()) }
+    fn array64(&mut self) -> Result<[u8; 64], SnapshotError> { Ok(self.take(64)?.try_into().unwrap()) }
+    fn count(&mut self) -> Result<usize, SnapshotError> {
+        let n = self.u32()? as usize;
+        if n > MAX_RECORDS { return Err(SnapshotError::TooLarge); }
+        Ok(n)
+    }
+    fn finish(&self) -> Result<(), SnapshotError> {
+        if self.remaining() == 0 { Ok(()) } else { Err(SnapshotError::Format("trailing bytes")) }
+    }
+}
