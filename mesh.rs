@@ -4,7 +4,7 @@
 
 use crate::store::Store;
 use crate::types::{has_dst, keep_for, stores};
-pub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE};
+pub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE, T_BOARD};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -202,6 +202,16 @@ impl Mesh {
         for t in peers {
             self.events.push_back(send_event(t, frame));
         }
+    }
+
+    /// Read-only access to locally retained frame IDs for application projections.
+    pub fn stored_ids(&self, limit: usize) -> Vec<u64> {
+        self.store.ids(limit)
+    }
+
+    /// Read a retained frame by its immutable mesh event ID.
+    pub fn stored_frame(&self, id: u64) -> Option<Vec<u8>> {
+        self.store.get(id)
     }
 
     pub fn has_events(&self) -> bool {
