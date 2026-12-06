@@ -1,0 +1,148 @@
+//! End-to-end authenticated encryption for PoP API messages.
+//! The PoP API codec is framing only. This independent envelope provides
+//! recipient confidentiality, sender identity authentication, and integrity.
+use crate::{Enrollment, MembershipRegistry, NodeId};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, Nonce};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier};
+use hkdf::Hkdf;
+use rand_core::{OsRng, RngCore};
+use sha2::Sha256;
+use std::collections::{BTreeSet, VecDeque};
+use std::fmt;
+use x25519_dalek::{EphemeralSecret, PublicKey, StaticSecret};
+
+const DOMAIN: &[u8] = b"VENICE/POP/API-E2E/v1\0";
+const NONCE: [u8; 12] = [0; 12];
+pub const VERSION: u8 = 1;
+pub const FIXED_OVERHEAD: usize = 85 + 16 + 64;
+pub const MAX_PLAINTEXT: usize = 1_048_576;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error { InvalidKey, InvalidKeyCertificate, RecipientMismatch, SenderNotEnrolled, InvalidSignature, InvalidEnvelope, DecryptionFailed, TooLarge, Replay }
+impl fmt::Display for Error { fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result { write!(f,"{self:?}") } }
+impl std::error::Error for Error {}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct CertifiedKey { pub node_id:NodeId, pub epoch:u32, pub public:[u8;32], pub signature:[u8;64] }
+impl CertifiedKey {
+ fn bytes(node:&NodeId,epoch:u32,public:&[u8;32])->Vec<u8>{
+  let mut v=Vec::with_capacity(DOMAIN.len()+52);v.extend_from_slice(DOMAIN);v.extend_from_slice(b"KEY");
+  v.extend_from_slice(node);v.extend_from_slice(&epoch.to_le_bytes());v.extend_from_slice(public);v
+ }
+ pub fn issue(node_id:NodeId,epoch:u32,public:[u8;32],identity:&SigningKey)->Self{
+  let signature=identity.sign(&Self::bytes(&node_id,epoch,&public)).to_bytes();
+  Self{node_id,epoch,public,signature}
+ }
+ pub fn verify(&self,enrollment:&Enrollment)->Result<(),Error>{
+  if enrollment.node_id!=self.node_id{return Err(Error::InvalidKeyCertificate)}
+  let key=enrollment.validate().map_err(|_|Error::InvalidKeyCertificate)?;
+  key.verify(&Self::bytes(&self.node_id,self.epoch,&self.public),&Signature::from_bytes(&self.signature))
+   .map_err(|_|Error::InvalidKeyCertificate)
+ }
+}
+
+/// Store this private key in Android Keystore / OS secure storage, never in config.
+pub struct DeviceKey { secret:StaticSecret, pub certificate:CertifiedKey }
+impl DeviceKey {
+ pub fn generate(identity:&SigningKey,epoch:u32)->Self{
+  let secret=StaticSecret::random_from_rng(OsRng);
+  let public=PublicKey::from(&secret).to_bytes();
+  let node=crate::node_id_from_ed25519_public_key(&identity.verifying_key().to_bytes());
+  Self{secret,certificate:CertifiedKey::issue(node,epoch,public,identity)}
+ }
+}
+
+fn aad(sender:&NodeId,receiver:&NodeId,id:&[u8;16],ephemeral:&[u8;32],len:u32)->Vec<u8>{
+ let mut v=Vec::with_capacity(DOMAIN.len()+1+16+16+16+32+4);
+ v.extend_from_slice(DOMAIN);v.push(VERSION);v.extend_from_slice(sender);v.extend_from_slice(receiver);
+ v.extend_from_slice(id);v.extend_from_slice(ephemeral);v.extend_from_slice(&len.to_le_bytes());v
+}
+fn derive(shared:&[u8;32],ephemeral:&[u8;32],recipient:&[u8;32],sender:&NodeId,receiver:&NodeId,id:&[u8;16])->[u8;32]{
+ let mut info=Vec::with_capacity(DOMAIN.len()+96);info.extend_from_slice(DOMAIN);info.extend_from_slice(ephemeral);
+ info.extend_from_slice(recipient);info.extend_from_slice(sender);info.extend_from_slice(receiver);info.extend_from_slice(id);
+ let mut key=[0u8;32];Hkdf::<Sha256>::new(None,shared).expand(&info,&mut key).expect("fixed HKDF output");key
+}
+
+/// Wire: version | sender NodeId | recipient NodeId | random message ID |
+/// ephemeral X25519 key | ciphertext length u32 LE | ciphertext+tag | signature.
+pub fn seal(plaintext:&[u8],sender:&SigningKey,recipient:&CertifiedKey,recipient_enrollment:&Enrollment)->Result<Vec<u8>,Error>{
+ if plaintext.len()>MAX_PLAINTEXT{return Err(Error::TooLarge)}
+ recipient.verify(recipient_enrollment)?;
+ let sender_id=crate::node_id_from_ed25519_public_key(&sender.verifying_key().to_bytes());
+ let receiver=recipient.node_id;
+ let ephemeral=EphemeralSecret::random_from_rng(OsRng);
+ let ephemeral_public=PublicKey::from(&ephemeral).to_bytes();
+ let shared=ephemeral.diffie_hellman(&PublicKey::from(recipient.public));
+ if !shared.was_contributory(){return Err(Error::InvalidKey)}
+ let mut id=[0u8;16];OsRng.fill_bytes(&mut id);
+ let clen=u32::try_from(plaintext.len().checked_add(16).ok_or(Error::TooLarge)?).map_err(|_|Error::TooLarge)?;
+ let associated=aad(&sender_id,&receiver,&id,&ephemeral_public,clen);
+ let key=derive(shared.as_bytes(),&ephemeral_public,&recipient.public,&sender_id,&receiver,&id);
+ let cipher=ChaCha20Poly1305::new_from_slice(&key).map_err(|_|Error::InvalidEnvelope)?;
+ let ciphertext=cipher.encrypt(Nonce::from_slice(&NONCE),Payload{msg:plaintext,aad:&associated}).map_err(|_|Error::InvalidEnvelope)?;
+ let mut signed=associated;signed.extend_from_slice(&ciphertext);
+ let signature=sender.sign(&signed).to_bytes();
+ let mut out=Vec::with_capacity(85+ciphertext.len()+64);
+ out.push(VERSION);out.extend_from_slice(&sender_id);out.extend_from_slice(&receiver);out.extend_from_slice(&id);
+ out.extend_from_slice(&ephemeral_public);out.extend_from_slice(&clen.to_le_bytes());out.extend_from_slice(&ciphertext);out.extend_from_slice(&signature);
+ Ok(out)
+}
+
+/// Verify the enrolled sender signature before decrypting.
+pub fn open(envelope:&[u8],recipient:&DeviceKey,membership:&MembershipRegistry)->Result<(NodeId,[u8;16],Vec<u8>),Error>{
+ if envelope.len()<FIXED_OVERHEAD||envelope[0]!=VERSION{return Err(Error::InvalidEnvelope)}
+ let sender:NodeId=envelope[1..17].try_into().map_err(|_|Error::InvalidEnvelope)?;
+ let receiver:NodeId=envelope[17..33].try_into().map_err(|_|Error::InvalidEnvelope)?;
+ let id:[u8;16]=envelope[33..49].try_into().map_err(|_|Error::InvalidEnvelope)?;
+ let ephemeral:[u8;32]=envelope[49..81].try_into().map_err(|_|Error::InvalidEnvelope)?;
+ let n=u32::from_le_bytes(envelope[81..85].try_into().map_err(|_|Error::InvalidEnvelope)?) as usize;
+ if n<16||n>MAX_PLAINTEXT+16||85usize.checked_add(n).and_then(|v|v.checked_add(64))!=Some(envelope.len()){return Err(Error::InvalidEnvelope)}
+ if receiver!=recipient.certificate.node_id{return Err(Error::RecipientMismatch)}
+ let enrollment=membership.get(&sender).ok_or(Error::SenderNotEnrolled)?;
+ let verifying=enrollment.validate().map_err(|_|Error::SenderNotEnrolled)?;
+ let associated=aad(&sender,&receiver,&id,&ephemeral,u32::try_from(n).map_err(|_|Error::InvalidEnvelope)?);
+ let mut signed=associated.clone();signed.extend_from_slice(&envelope[85..85+n]);
+ let sigbytes:[u8;64]=envelope[85+n..].try_into().map_err(|_|Error::InvalidEnvelope)?;
+ verifying.verify(&signed,&Signature::from_bytes(&sigbytes)).map_err(|_|Error::InvalidSignature)?;
+ let shared=recipient.secret.diffie_hellman(&PublicKey::from(ephemeral));
+ if !shared.was_contributory(){return Err(Error::DecryptionFailed)}
+ let key=derive(shared.as_bytes(),&ephemeral,&recipient.certificate.public,&sender,&receiver,&id);
+ let cipher=ChaCha20Poly1305::new_from_slice(&key).map_err(|_|Error::DecryptionFailed)?;
+ let plaintext=cipher.decrypt(Nonce::from_slice(&NONCE),Payload{msg:&envelope[85..85+n],aad:&associated}).map_err(|_|Error::DecryptionFailed)?;
+ Ok((sender,id,plaintext))
+}
+
+/// Bounded duplicate filter only. Persist IDs atomically with side effects in production.
+pub struct ReplayGuard { cap:usize, seen:BTreeSet<[u8;16]>, order:VecDeque<[u8;16]> }
+impl ReplayGuard {
+ pub fn new(capacity:usize)->Self{Self{cap:capacity.max(1),seen:BTreeSet::new(),order:VecDeque::new()}}
+ pub fn accept_once(&mut self,id:[u8;16])->Result<(),Error>{
+  if self.seen.contains(&id){return Err(Error::Replay)}
+  self.seen.insert(id);self.order.push_back(id);
+  while self.order.len()>self.cap{if let Some(old)=self.order.pop_front(){self.seen.remove(&old);}}
+  Ok(())
+ }
+}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ use ed25519_dalek::SigningKey;
+ #[test] fn encrypted_authenticated_roundtrip_and_replay(){
+  let sender=SigningKey::from_bytes(&[3;32]);let recipient_id=SigningKey::from_bytes(&[4;32]);
+  let recipient=DeviceKey::generate(&recipient_id,1);
+  let recipient_enrollment=Enrollment::from_public_key(recipient_id.verifying_key().to_bytes());
+  let mut members=MembershipRegistry::default();
+  members.enroll(Enrollment::from_public_key(sender.verifying_key().to_bytes())).unwrap();
+  members.enroll(recipient_enrollment.clone()).unwrap();
+  let msg=b"private API payload";
+  let sealed=seal(msg,&sender,&recipient.certificate,&recipient_enrollment).unwrap();
+  assert!(!sealed.windows(msg.len()).any(|w|w==msg));
+  let (sender_id,id,opened)=open(&sealed,&recipient,&members).unwrap();
+  assert_eq!(sender_id,crate::node_id_from_ed25519_public_key(&sender.verifying_key().to_bytes()));
+  assert_eq!(opened,msg);
+  let mut replay=ReplayGuard::new(8);replay.accept_once(id).unwrap();assert_eq!(replay.accept_once(id),Err(Error::Replay));
+  let mut changed=sealed;changed[90]^=1;assert!(open(&changed,&recipient,&members).is_err());
+ }
+}
