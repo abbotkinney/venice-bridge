@@ -14,9 +14,10 @@ use crate::ledger_policy::{self, LedgerEventKind, LedgerPolicyDecision};
 use crate::{
     node_id_from_ed25519_public_key, ActionKind, ActionResult, AppendError, AuthorLog,
     EvidenceError, EvidenceReceipt, EvidenceStore, Hash32, MembershipError, MembershipRegistry,
-    NodeId, PointLedger, PrudencePost, SignedPost, SigningKey, VerifiedPrudenceAction,
+    NodeId, PointLedger, PrudencePost, SignedPost, VerifiedPrudenceAction,
     verify_action_for_points, DEFAULT_MAX_REMOTE_AHEAD_MS,
 };
+use ed25519_dalek::SigningKey;
 use std::collections::BTreeMap;
 
 /// Errors returned by the orchestration layer.
