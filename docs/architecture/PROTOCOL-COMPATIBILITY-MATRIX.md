@@ -1,8 +1,14 @@
 # Protocol Compatibility Matrix
 
+**Version:** 1.1
+**Date:** 2026-12-06
 **Status:** Baseline comparison; compatibility is not claimed unless marked proven
-**Branch:** `migration/ftw-compatibility-1.0`
+**Target branch:** `migration/ftw-compatibility-1.0`
+**Target commit:** `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4`
+**Documentation snapshot:** `0cf0c17fb9f7609ef456ad3e9c8b6fdfe2612062fbcd54a76399e498b01f3ce2`
 **Purpose:** Prevent accidental protocol substitution while defining the evidence required for future interoperability.
+
+**Evidence references:** [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md), [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md), [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md), [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md).
 
 ## Status vocabulary
 
@@ -38,3 +44,7 @@
 ## Compatibility rule
 
 A row marked `Reference`, `Partial`, `Unverified`, or `Specification only` must not be presented as an interoperable production path. A future adapter must define message identity, origin, authorization, confidentiality, TTL/hop budget, deduplication, rate limits, acknowledgements, audit events, and failure behavior before implementation.
+
+## Cross-reference status
+
+The [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md) identifies the implementation and owner behind each matrix row. The [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md) defines the guarantees that compatibility testing must prove. The [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md) defines the order and approval gates for moving a row from unverified or partial to proven. The [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), and [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md) provide supporting scope and external-system evidence.

@@ -1,8 +1,14 @@
 # Security Boundary Register
 
+**Version:** 1.1
+**Date:** 2026-12-06
 **Status:** Reviewable security architecture record; not a certification
-**Branch:** `migration/ftw-compatibility-1.0`
+**Target branch:** `migration/ftw-compatibility-1.0`
+**Target commit:** `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4`
+**Documentation snapshot:** `0cf0c17fb9f7609ef456ad3e9c8b6fdfe2612062fbcd54a76399e498b01f3ce2`
 **Purpose:** State which security guarantees are implemented, which are reference-only, and which boundaries must not be bypassed during migration.
+
+**Evidence references:** [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md), [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md), [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md), [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md).
 
 ## Boundary principles
 
@@ -43,3 +49,7 @@
 7. **Operations gate:** demonstrate local-only operation and fail-closed behavior when remote services disappear.
 
 Until these gates pass, the FTW baseline remains authoritative for its security domain and the Rust transport remains a separate lower-level implementation.
+
+## Cross-reference status
+
+The [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md) identifies which implementation owns each boundary. The [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md) records whether a boundary is proven, partial, reference-only, or unverified. The [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md) makes these gates prerequisites for activation or promotion. The [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), and [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md) provide supporting architecture and external-source evidence.

@@ -1,8 +1,14 @@
 # Migration and Consolidation Plan
 
+**Version:** 1.1
+**Date:** 2026-12-06
 **Status:** Proposal for review; documentation-only in this change
-**Branch:** `migration/ftw-compatibility-1.0`
+**Target branch:** `migration/ftw-compatibility-1.0`
+**Target commit:** `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4`
+**Documentation snapshot:** `0cf0c17fb9f7609ef456ad3e9c8b6fdfe2612062fbcd54a76399e498b01f3ce2`
 **Purpose:** Establish an ordered, reversible path from inventory to reconciliation to implementation without silently deleting history or activating unverified protocols.
+
+**Evidence references:** [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md), [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md), [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md), [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md).
 
 ## Current state
 
@@ -98,3 +104,7 @@ Recommended order:
 | Remote deployment | Explicit owner approval; separate from repository migration |
 
 **Production deployment:** not part of this plan and not performed by this branch.
+
+## Cross-reference status
+
+The [Canonical Source Register](CANONICAL-SOURCE-REGISTER.md) is the inventory input for Phase 0 and Phase 1. The [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md) supplies the non-bypassable gates for Phase 2 and Phase 4. The [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md) is the acceptance ledger for interoperability claims. The [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), and [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md) constrain ownership and external-system assumptions.

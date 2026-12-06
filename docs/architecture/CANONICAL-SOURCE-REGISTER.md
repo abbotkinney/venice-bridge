@@ -1,9 +1,14 @@
 # Canonical Source Register
 
+**Version:** 1.1
+**Date:** 2026-12-06
 **Status:** Reviewable architecture record; no source activation implied
-**Branch:** `migration/ftw-compatibility-1.0`
-**Baseline:** `rebuild/venice-workspace-1.0` plus migration commit `48169fb`
+**Target branch:** `migration/ftw-compatibility-1.0`
+**Target commit:** `48169fb5ece97c9c6bf91b07254d581f4c9b8d47b467faf049c60babb0f35eb4`
+**Documentation snapshot:** `0cf0c17fb9f7609ef456ad3e9c8b6fdfe2612062fbcd54a76399e498b01f3ce2`
 **Purpose:** Identify the current source of truth, owner boundary, build status, and unresolved authority for each major subsystem before future consolidation.
+
+**Evidence references:** [Repository Map](REPOSITORY-MAP.md), [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md), [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md), [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md), [AREDN Integration](AREDN-INTEGRATION.md), [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md).
 
 ## Status vocabulary
 
@@ -45,3 +50,7 @@
 3. External projects remain separate until exact revisions, licenses, security boundaries, and tests are recorded.
 4. Any source-of-truth change must update this register and the compatibility matrix in the same review.
 5. No FROST, governance, MPC, Oracle, AREDN, Crow, SignalMatrix, or RF control path becomes active through documentation alone.
+
+## Cross-reference status
+
+This register is the source-of-truth index for the four-record documentation layer. The security guarantees and non-bypassable controls are defined in the [Security Boundary Register](SECURITY-BOUNDARY-REGISTER.md); interoperability claims are constrained by the [Protocol Compatibility Matrix](PROTOCOL-COMPATIBILITY-MATRIX.md); any future move or consolidation must follow the [Migration and Consolidation Plan](MIGRATION-CONSOLIDATION-PLAN.md). The [Repository Map](REPOSITORY-MAP.md), [AREDN Integration](AREDN-INTEGRATION.md), and [SignalMatrix/Crow Audit](SIGNALMATRIX-CROW-SOURCE-AUDIT.md) remain supporting evidence, not replacements for this register.
