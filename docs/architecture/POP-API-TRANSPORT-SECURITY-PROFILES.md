@@ -51,3 +51,13 @@ The Rust envelope module provides `FileReplayStore`, which uses an atomic create
 ## Platform key lifecycle boundary
 
 The current `DeviceKey` implementation is a software-held X25519 secret. The Rust core does not itself integrate Android Keystore, Secure Enclave, TPM, or a secure element. Platform adapters must generate and retain the X25519 private key in platform-protected storage and expose a non-exporting key-agreement interface before a deployment can claim hardware-backed key protection. The Ed25519 identity signing seed has the same platform-storage requirement. Certificate epochs are metadata until an authenticated membership snapshot supplies a current-epoch and revocation policy; do not accept an arbitrary epoch as proof of freshness.
+
+## Authenticated key directory and transactional processing API
+
+The secure-envelope module exposes `AuthenticatedKeyDirectory`, `seal_authorized`, and `open_authorized`. The directory abstraction must be backed by a verified membership/key snapshot and enforce recipient-key equality, current key epoch, and revocation. The low-level `seal` and `open` functions remain cryptographic primitives and do not independently enforce revocation or key freshness; application code should use the authorized entry points.
+
+For non-idempotent operations, `open_and_commit` uses the `MessageTransaction` contract. A production implementation must atomically persist the (sender NodeId, message ID) replay claim and the application effect in one durable transaction. The filesystem replay store remains a durable standalone replay primitive, but cannot by itself guarantee exactly-once application effects across a crash between claim and effect.
+
+## Platform adapter interface boundary
+
+The repository currently has no Android application module at the expected `android/app` path. Hardware-backed key custody is therefore not implemented here. The Android integration must supply non-exporting signing and X25519 key-agreement operations backed by Android Keystore where supported, persist enrollment/certificate metadata separately from private key material, and expose only public keys and signatures/shared-secret operations to the Rust core. Never serialize private key bytes into configuration, logs, or bridge telemetry.
