@@ -1,3 +1,5 @@
+
+pub mod types;
 pub mod types;\n//! Proof of Prudence ledger — layers 1, 2, 5 and 8.
 //!
 //! Implemented here:
