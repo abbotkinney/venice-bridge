@@ -3,6 +3,7 @@
 // No globals and no JNI in here, so the tests can run many nodes in one process.
 
 use crate::store::Store;
+use crate::transport::{Transport, TransportError};
 use crate::types::{has_dst, keep_for, stores};
 pub(crate) use crate::types::{T_ACK, T_HELLO, T_INV, T_MSG, T_REQ, T_SOS, T_UNKNOWN, T_VNOTE, T_BOARD};
 use std::collections::{HashSet, VecDeque};
@@ -133,6 +134,7 @@ pub struct Mesh {
     events: VecDeque<Vec<u8>>,    // what the platform layer must do (send a frame, ...)
     delivered: VecDeque<Vec<u8>>, // new frames for the app layer
     store: Store,
+    transport_peers: HashSet<u64>,
 }
 
 impl Mesh {
@@ -202,6 +204,77 @@ impl Mesh {
         for t in peers {
             self.events.push_back(send_event(t, frame));
         }
+    }
+
+    /// Synchronize transport peers, exchange queued mesh events, and ingest
+    /// available frames. Repeats locally until this node has no immediate work.
+    ///
+    /// The caller drives this method for each node in a deterministic test
+    /// network, or from the runtime's event loop for a real transport.
+    /// The returned count is frames sent plus frames received during this pump.
+    pub fn pump_transport<T: Transport>(
+        &mut self,
+        transport: &mut T,
+    ) -> Result<usize, TransportError> {
+        let current: HashSet<u64> = transport.peers().into_iter().collect();
+
+        let departed: Vec<u64> = self
+            .transport_peers
+            .difference(&current)
+            .copied()
+            .collect();
+        for peer in departed {
+            self.peer_down(peer);
+            self.transport_peers.remove(&peer);
+        }
+
+        let arrived: Vec<u64> = current
+            .difference(&self.transport_peers)
+            .copied()
+            .collect();
+        for peer in arrived {
+            if !self.peers.contains(&peer) {
+                self.peer_up(peer);
+            }
+            self.transport_peers.insert(peer);
+        }
+
+        let mut transferred = 0usize;
+        loop {
+            let mut progressed = false;
+
+            while let Some(event) = self.pop_event() {
+                // Platform event format: [kind=1][peer u64 BE][complete frame].
+                if event.len() < 10 || event[0] != 1 {
+                    continue;
+                }
+                let peer = u64::from_be_bytes(
+                    event[1..9].try_into().expect("fixed-width event peer"),
+                );
+                let frame = &event[9..];
+                if frame.len() > transport.max_frame_len() {
+                    return Err(TransportError::FrameTooLarge {
+                        actual: frame.len(),
+                        maximum: transport.max_frame_len(),
+                    });
+                }
+                transport.send_frame(peer, frame)?;
+                transferred += 1;
+                progressed = true;
+            }
+
+            while let Some(received) = transport.recv_frame()? {
+                self.on_frame(received.peer, &received.bytes);
+                transferred += 1;
+                progressed = true;
+            }
+
+            if !progressed {
+                break;
+            }
+        }
+
+        Ok(transferred)
     }
 
     /// Read-only access to locally retained frame IDs for application projections.
