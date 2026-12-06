@@ -190,6 +190,14 @@ impl GatewayKeyring {
         }
         self.keys.get(gateway).ok_or(EnvelopeError::GatewayNotEnrolled)
     }
+
+    /// Iterate over the currently accepted public gateway keys.
+    ///
+    /// This exposes only signed public-key records; gateway private secrets
+    /// are never stored in or returned by the keyring.
+    pub fn all_keys(&self) -> impl Iterator<Item = &GatewayEncryptionKey> {
+        self.keys.values()
+    }
 }
 
 // ===================================================================
