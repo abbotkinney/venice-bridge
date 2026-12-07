@@ -76,6 +76,7 @@ class DJVoiceWorkerTests(unittest.TestCase):
             instance = sock.return_value.__enter__.return_value
             instance.recv.side_effect = [b"12\nEND\n"]
             self.assertIn("END", worker.liquidsoap_command("dj_voice_queue.push /tmp/a.wav"))
+            instance.shutdown.assert_called_once_with(__import__("socket").SHUT_WR)
             sock.assert_called_once()
 
 if __name__ == "__main__":
