@@ -32,6 +32,9 @@ pub mod pop_api_binary;
 pub mod pop_api_compact;
 pub mod pop_api_secure_envelope;
 pub mod checkpoint;
+pub mod service_discovery;
+pub mod lan_discovery;
+pub mod service_session;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
