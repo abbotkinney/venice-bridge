@@ -1,0 +1,29 @@
+name: Passport contract
+
+on:
+  pull_request:
+    paths:
+      - "passport/**"
+      - ".github/workflows/passport.yml"
+  push:
+    branches:
+      - "feature/passport-001-foundation"
+    paths:
+      - "passport/**"
+      - ".github/workflows/passport.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  passport-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Validate Passport contract
+        run: python3 -m unittest discover -s passport/tests -v
+      - name: Check JavaScript syntax
+        run: |
+          node --check passport/passport.js
+          node --check passport/passport-data.js

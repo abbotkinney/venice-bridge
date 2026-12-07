@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071b22">
+  <meta name="description" content="Venice Bridge Passport — a personal view of your Canoe and the network around you.">
+  <title>Venice Bridge · Passport</title>
+  <link rel="stylesheet" href="./passport.css">
+  <script defer src="./passport-data.js"></script>
+  <script defer src="./passport.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to Passport</a>
+  <header class="masthead">
+    <a class="wordmark" href="#top" aria-label="Venice Bridge Passport home"><span class="mark" aria-hidden="true">VB</span><span><strong>VENICE BRIDGE</strong><small>PERSONAL NETWORK PASSPORT</small></span></a>
+    <div class="masthead-state"><span class="state-dot" aria-hidden="true"></span><span id="prototype-state">LOCAL PROTOTYPE · NOT CONNECTED</span></div>
+  </header>
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="passport-title">
+      <div class="hero-copy"><p class="eyebrow">YOUR PRESENCE, YOUR WAY</p><h1 id="passport-title">The network is an ocean.<br><em>Your Canoe can travel.</em></h1><p class="hero-lede">The Bridge connects the community. The Canoe carries the person. The Passport shows you where you are, what you can reach, and what the network can really do.</p><div class="hero-actions"><a class="button button-primary" href="#capabilities">Explore capabilities <span aria-hidden="true">↓</span></a><a class="text-link" href="#transports">See the transport registry</a></div></div>
+      <aside class="passport-stamp" aria-label="Illustrative Passport stamp"><div class="stamp-ring"><span class="stamp-top">VENICE · LOCAL FIRST</span><span class="stamp-icon" aria-hidden="true">⌁</span><strong>CANOE</strong><span class="stamp-bottom">PERSONAL · PORTABLE · PRIVATE</span></div><p>ILLUSTRATIVE STAMP<br><span>Not a credential or authorization</span></p></aside>
+    </section>
+    <section class="notice" aria-live="polite"><span class="notice-icon" aria-hidden="true">i</span><p><strong>Prototype data, not a live network connection.</strong> This Passport currently runs from bundled local files. No identity is authenticated, no Bridge is contacted, and no live transport measurements are being collected.</p></section>
+    <section class="section intro-grid" aria-labelledby="your-canoe"><div><p class="eyebrow">01 / YOUR CANOE</p><h2 id="your-canoe">Small craft.<br>Wide reach.</h2><p class="section-copy">Big boats bring capacity. They cannot enter every inlet, shallow passage or quiet corner. A Canoe is designed around reach, autonomy and adaptability. It may move slowly on a narrow route, or quickly when a suitable path is available.</p></div><div class="principle-card"><div class="principle-line"><span>HARBOUR</span><strong>Capacity</strong><small>Powerful local infrastructure when available.</small></div><div class="principle-line"><span>CANOE</span><strong>Reach</strong><small>Portable participation across different environments.</small></div><div class="principle-line"><span>ROUTE</span><strong>Speed</strong><small>Depends on bandwidth, latency, distance and available transports.</small></div><div class="principle-line"><span>ENERGY</span><strong>Autonomy</strong><small>Conserve resources; use local and opportunistic connectivity.</small></div></div></section>
+    <section class="section" id="capabilities" aria-labelledby="capability-title"><div class="section-heading"><div><p class="eyebrow">02 / NETWORK CHARACTER</p><h2 id="capability-title">What makes this network different.</h2></div><p class="section-aside">Every claim carries an evidence status. Designed is not the same as measured.</p></div><div id="capability-grid" class="capability-grid" aria-live="polite"></div></section>
+    <section class="section" id="transports" aria-labelledby="transport-title"><div class="section-heading"><div><p class="eyebrow">03 / FIRST-CLASS TRANSPORT</p><h2 id="transport-title">Many ways across the water.</h2></div><p class="section-aside">No single radio owns identity, authorization or the application protocol.</p></div><div class="transport-layout"><div id="transport-list" class="transport-list"></div><aside class="route-card"><p class="eyebrow">THE CANOE PRINCIPLE</p><h3>Reach is not speed.</h3><p>A route may be reachable but slow. A fast link may be nearby but temporary. Venice Bridge treats these as separate properties.</p><dl class="route-facts"><div><dt>Reachability</dt><dd>Can a path be established?</dd></div><div><dt>Bandwidth</dt><dd>How much data can move?</dd></div><div><dt>Latency</dt><dd>How long does a message take?</dd></div><div><dt>Autonomy</dt><dd>Can the Canoe keep useful work locally?</dd></div><div><dt>Energy cost</dt><dd>What does the route consume?</dd></div></dl><p class="fine-print">The ocean metaphor describes architectural goals, not a guarantee of global connectivity. Real reach depends on available peers, radio coverage, gateways, policy and physical conditions.</p></aside></div></section>
+    <section class="section" aria-labelledby="spec-title"><div class="section-heading"><div><p class="eyebrow">04 / TECHNICAL PROVENANCE</p><h2 id="spec-title">Show the engineering.</h2></div><p class="section-aside">No invented speeds, ranges, hardware requirements or security guarantees.</p></div><div id="spec-grid" class="spec-grid"></div><p class="provenance-note" id="provenance-note"></p></section>
+    <section class="closing"><p class="eyebrow">BUILT FOR THE INLETS, NOT JUST THE OPEN SEA</p><h2>Quiet when it can be.<br>Capable when it needs to be.</h2><p>Local first. Offline by design. Transport independent. User controlled.</p></section>
+  </main>
+  <footer class="footer"><span>VENICE BRIDGE · PASSPORT PROTOTYPE</span><span id="build-label">PASSPORT-001 · v0.2 DATA MODEL</span></footer>
+</body>
+</html>

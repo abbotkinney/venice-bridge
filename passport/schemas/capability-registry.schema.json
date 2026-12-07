@@ -1,0 +1,17 @@
+{
+ "$schema":"https://json-schema.org/draft/2020-12/schema",
+ "$id":"https://venice-bridge.local/schemas/passport-capability-registry-v1.schema.json",
+ "title":"Venice Bridge Passport Capability Registry","type":"object","additionalProperties":false,
+ "required":["version","mode","statusVocabulary","capabilities","transports","specifications","provenance"],
+ "properties":{
+  "version":{"type":"string","maxLength":64},"mode":{"const":"illustrative"},
+  "statusVocabulary":{"type":"array","const":["Verified","Designed","Experimental","Planned","Unavailable"]},
+  "capabilities":{"type":"array","items":{"$ref":"#/$defs/capability"}},
+  "transports":{"type":"array","items":{"$ref":"#/$defs/transport"}},
+  "specifications":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["label","value","source"],"properties":{"label":{"type":"string","maxLength":80},"value":{"type":"string","maxLength":120},"source":{"type":"string","maxLength":240}}}},
+  "provenance":{"type":"string","maxLength":600}},
+ "$defs":{
+  "status":{"enum":["Verified","Designed","Experimental","Planned","Unavailable"]},
+  "capability":{"type":"object","additionalProperties":false,"required":["id","name","icon","status","summary","limitation"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9-]{1,48}$"},"name":{"type":"string","maxLength":100},"icon":{"type":"string","maxLength":8},"status":{"$ref":"#/$defs/status"},"summary":{"type":"string","maxLength":300},"limitation":{"type":"string","maxLength":400},"evidence":{"type":"string","maxLength":160}}},
+  "transport":{"type":"object","additionalProperties":false,"required":["id","name","status","role","contribution","limits","metrics"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9-]{1,48}$"},"name":{"type":"string","maxLength":100},"status":{"$ref":"#/$defs/status"},"role":{"type":"string","maxLength":120},"contribution":{"type":"string","maxLength":300},"limits":{"type":"string","maxLength":400},"metrics":{"type":"string","maxLength":300}}}}
+}
