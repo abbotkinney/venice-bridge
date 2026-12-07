@@ -42,6 +42,11 @@ def require_loopback_url(url):
         raise ValueError("DJ text generation must use an explicit loopback HTTP endpoint")
     return url
 
+def limit_spoken_copy(value, limit=24):
+    """Bound generated speech by words as well as characters."""
+    text = clean_field(value, MAX_TEXT_CHARS)
+    return " ".join(text.split()[:limit])
+
 def make_prompt(artist, title):
     return (
         "Write one short, natural radio link for an offline community station. "
@@ -55,7 +60,7 @@ def local_dj_copy(artist, title, endpoint, model, timeout):
     fallback = (f"You're listening to Venice Tag Radio. That was {title} by {artist}."
                 if artist else f"You're listening to Venice Tag Radio. That was {title}.")
     if not model:
-        return clean_field(fallback, MAX_TEXT_CHARS)
+        return limit_spoken_copy(fallback)
     try:
         body = json.dumps({"model": model, "prompt": make_prompt(artist, title), "stream": False}).encode()
         req = Request(require_loopback_url(endpoint), data=body,
@@ -65,10 +70,11 @@ def local_dj_copy(artist, title, endpoint, model, timeout):
                 return None
         with build_opener(NoRedirect).open(req, timeout=timeout) as response:
             result = json.loads(response.read(65536).decode("utf-8"))
-        return clean_field(result.get("response", ""), MAX_TEXT_CHARS) or clean_field(fallback, MAX_TEXT_CHARS)
+        generated = result.get("response", "") if isinstance(result, dict) else ""
+        return limit_spoken_copy(generated) or limit_spoken_copy(fallback)
     except Exception as exc:
         LOG.warning("Local text model unavailable; using metadata template: %s", exc)
-        return clean_field(fallback, MAX_TEXT_CHARS)
+        return limit_spoken_copy(fallback)
 
 def validate_wav(path, max_seconds=20.0):
     with wave.open(str(path), "rb") as wav:
