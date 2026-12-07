@@ -12,7 +12,7 @@ const R: &[u8]=b"VENICE/SERVICE-SESSION/REPLY/v1\0";
 const F: &[u8]=b"VENICE/SERVICE-SESSION/FINISH/v1\0";
 const K: &[u8]=b"VENICE/SERVICE-SESSION/KEYS/v1\0";
 #[derive(Debug,Clone,PartialEq,Eq)]
-pub enum SessionError{UnexpectedPeer,NotEnrolled,InvalidEnrollment,InvalidSignature,InvalidKey,InvalidState}
+pub enum SessionError{UnexpectedPeer,NotEnrolled,InvalidEnrollment,InvalidSignature,InvalidKey,InvalidState,Replay,ReplayCapacity}
 impl fmt::Display for SessionError{fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{write!(f,"{self:?}")}}
 impl std::error::Error for SessionError{}
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -30,6 +30,33 @@ impl SessionKeys{
 }
 pub struct InitiatorPending{hello:SessionHello,secret:StaticSecret}
 pub struct ResponderPending{hello:SessionHello,reply:SessionReply,secret:StaticSecret}
+
+/// Bounded in-memory replay guard for responder handshake hellos.
+/// The runtime must serialize calls to `respond` and persist replay state if
+/// replay across process restart is in scope.
+pub struct HandshakeReplayGuard {
+    seen: std::collections::BTreeMap<(NodeId, [u8; 32]), u64>,
+    ttl_ms: u64,
+    capacity: usize,
+}
+impl Default for HandshakeReplayGuard {
+    fn default() -> Self {
+        Self { seen: std::collections::BTreeMap::new(), ttl_ms: 120_000, capacity: 4096 }
+    }
+}
+impl HandshakeReplayGuard {
+    pub fn with_limits(ttl_ms: u64, capacity: usize) -> Self {
+        Self { seen: std::collections::BTreeMap::new(), ttl_ms: ttl_ms.max(1), capacity: capacity.max(1) }
+    }
+    fn accept_once(&mut self, initiator: NodeId, nonce: [u8; 32], now_ms: u64) -> Result<(), SessionError> {
+        self.seen.retain(|_, expires| *expires > now_ms);
+        let key = (initiator, nonce);
+        if self.seen.contains_key(&key) { return Err(SessionError::Replay); }
+        if self.seen.len() >= self.capacity { return Err(SessionError::ReplayCapacity); }
+        self.seen.insert(key, now_ms.saturating_add(self.ttl_ms));
+        Ok(())
+    }
+}
 fn id(k:&SigningKey)->NodeId{node_id_from_ed25519_public_key(&k.verifying_key().to_bytes())}
 fn hello_bytes(a:&NodeId,b:&NodeId,e:&[u8;32],n:&[u8;32])->Vec<u8>{let mut v=H.to_vec();v.extend_from_slice(a);v.extend_from_slice(b);v.extend_from_slice(e);v.extend_from_slice(n);v}
 fn reply_bytes(h:&SessionHello,b:&NodeId,n:&[u8;32],e:&[u8;32])->Vec<u8>{let mut v=hello_bytes(&h.initiator,&h.expected_responder,&h.ephemeral_public,&h.nonce);v.extend_from_slice(R);v.extend_from_slice(b);v.extend_from_slice(&h.initiator);v.extend_from_slice(&h.nonce);v.extend_from_slice(n);v.extend_from_slice(e);v}
@@ -48,9 +75,10 @@ pub fn initiate(identity:&SigningKey,expected:NodeId)->(InitiatorPending,Session
  (InitiatorPending{hello:h.clone(),secret},h)
 }
 /// Verify the initiator's enrolled identity before returning a signed challenge.
-pub fn respond(identity:&SigningKey,members:&MembershipRegistry,h:&SessionHello)->Result<(ResponderPending,SessionReply),SessionError>{
+pub fn respond(identity:&SigningKey,members:&MembershipRegistry,replay:&mut HandshakeReplayGuard,now_ms:u64,h:&SessionHello)->Result<(ResponderPending,SessionReply),SessionError>{
  let b=id(identity);if h.expected_responder!=b{return Err(SessionError::UnexpectedPeer)}
  let e=members.get(&h.initiator).ok_or(SessionError::NotEnrolled)?;verify(e,&hello_bytes(&h.initiator,&h.expected_responder,&h.ephemeral_public,&h.nonce),&h.signature)?;
+ replay.accept_once(h.initiator,h.nonce,now_ms)?;
  let secret=StaticSecret::random_from_rng(OsRng);let eph=PublicKey::from(&secret).to_bytes();let mut nonce=[0;32];OsRng.fill_bytes(&mut nonce);
  let bytes=reply_bytes(h,&b,&nonce,&eph);let r=SessionReply{responder:b,initiator:h.initiator,initiator_nonce:h.nonce,responder_nonce:nonce,ephemeral_public:eph,signature:identity.sign(&bytes).to_bytes()};
  Ok((ResponderPending{hello:h.clone(),reply:r.clone(),secret},r))
@@ -78,10 +106,10 @@ impl ResponderPending{
 #[cfg(test)] mod tests{
  use super::*;
  fn fixture()->(SigningKey,SigningKey,MembershipRegistry){let a=SigningKey::from_bytes(&[21;32]);let b=SigningKey::from_bytes(&[22;32]);let mut m=MembershipRegistry::default();m.enroll(Enrollment::from_public_key(a.verifying_key().to_bytes())).unwrap();m.enroll(Enrollment::from_public_key(b.verifying_key().to_bytes())).unwrap();(a,b,m)}
- #[test]fn mutual_handshake_derives_matching_directional_keys(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(q,r)=respond(&b,&m,&h).unwrap();let(ka,f)=p.finish(&a,&m,&r).unwrap();let kb=q.complete(&m,&f).unwrap();assert_eq!(ka.session_id(),kb.session_id());assert_eq!(ka.send_key(),kb.receive_key());assert_eq!(ka.receive_key(),kb.send_key());}
- #[test]fn rejects_unknown_initiator(){let(a,b,_)=fixture();let(_,h)=initiate(&a,id(&b));assert_eq!(respond(&b,&MembershipRegistry::default(),&h).err(),Some(SessionError::NotEnrolled));}
+ #[test]fn mutual_handshake_derives_matching_directional_keys(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let mut replay=HandshakeReplayGuard::default();let(q,r)=respond(&b,&m,&mut replay,1,&h).unwrap();let(ka,f)=p.finish(&a,&m,&r).unwrap();let kb=q.complete(&m,&f).unwrap();assert_eq!(ka.session_id(),kb.session_id());assert_eq!(ka.send_key(),kb.receive_key());assert_eq!(ka.receive_key(),kb.send_key());}
+ #[test]fn rejects_unknown_initiator(){let(a,b,_)=fixture();let(_,h)=initiate(&a,id(&b));assert_eq!(respond(&b,&MembershipRegistry::default(),&mut HandshakeReplayGuard::default(),1,&h).err(),Some(SessionError::NotEnrolled));}
  #[test]fn rejects_wrong_responder(){let(a,b,_)=fixture();let(_,h)=initiate(&a,id(&a));assert_eq!(respond(&b,&MembershipRegistry::default(),&h).err(),Some(SessionError::UnexpectedPeer));}
- #[test]fn rejects_tampered_reply(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(_,mut r)=respond(&b,&m,&h).unwrap();r.ephemeral_public[0]^=1;assert_eq!(p.finish(&a,&m,&r).err(),Some(SessionError::InvalidSignature));}
+ #[test]fn rejects_tampered_reply(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(_,mut r)=respond(&b,&m,&mut HandshakeReplayGuard::default(),1,&h).unwrap();r.ephemeral_public[0]^=1;assert_eq!(p.finish(&a,&m,&r).err(),Some(SessionError::InvalidSignature));}
  #[test]fn rejects_finish_from_wrong_identity(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(q,r)=respond(&b,&m,&h).unwrap();let(_,mut f)=p.finish(&a,&m,&r).unwrap();f.initiator=id(&b);assert_eq!(q.complete(&m,&f).err(),Some(SessionError::InvalidState));}
  #[test]
  fn rejects_hello_signature_created_under_wrong_domain(){
@@ -100,3 +128,12 @@ impl ResponderPending{
   assert!(respond(&b,&m,&h).is_err(),"a duplicate SessionHello must not be accepted twice");
  }
 }
+
+ #[test]
+ fn replay_guard_expires_old_nonces_and_is_bounded() {
+  let mut guard=HandshakeReplayGuard::with_limits(10,1);
+  assert!(guard.accept_once([1;16],[2;32],0).is_ok());
+  assert_eq!(guard.accept_once([1;16],[2;32],1),Err(SessionError::Replay));
+  assert_eq!(guard.accept_once([3;16],[4;32],2),Err(SessionError::ReplayCapacity));
+  assert!(guard.accept_once([3;16],[4;32],10).is_ok());
+ }
