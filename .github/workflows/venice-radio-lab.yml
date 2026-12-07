@@ -18,7 +18,7 @@ jobs:
   real-radio-stack:
     name: Install and exercise real radio services
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: SHA-256-aware checkout of isolated test branch
         env:
@@ -106,7 +106,7 @@ jobs:
           sudo add-apt-repository universe -y
           sudo apt-get update
           echo 'icecast2 icecast2/icecast-setup boolean false' | sudo debconf-set-selections
-          sudo apt-get install -y icecast2 ffmpeg curl
+          sudo apt-get install -y icecast2 ffmpeg curl liquidsoap socat python3-numpy
           sudo systemctl stop icecast2 2>/dev/null || true
           sudo systemctl disable icecast2 2>/dev/null || true
           sudo pkill -x icecast2 2>/dev/null || true
@@ -114,6 +114,26 @@ jobs:
           ffmpeg -version | head -n 1
           id icecast2
           dpkg -L icecast2 | grep -E '/(web|admin)$' || true
+
+      - name: Install actual Piper executable and local voice model
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m venv /tmp/piper-venv
+          /tmp/piper-venv/bin/pip install --upgrade pip
+          /tmp/piper-venv/bin/pip install piper-tts
+          mkdir -p /tmp/venice-model
+          curl --fail --location --retry 3 \
+            https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx \
+            -o /tmp/venice-model/en_US-lessac-medium.onnx
+          curl --fail --location --retry 3 \
+            https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json \
+            -o /tmp/venice-model/en_US-lessac-medium.onnx.json
+          /tmp/piper-venv/bin/piper --help | head -n 25
+          liquidsoap --version
+          socat -V | head -n 2
+          test -s /tmp/venice-model/en_US-lessac-medium.onnx
+          test -s /tmp/venice-model/en_US-lessac-medium.onnx.json
 
       - name: Configure and diagnose isolated Icecast
         shell: bash
@@ -238,22 +258,149 @@ jobs:
           curl --fail --silent http://127.0.0.1:8088/ | grep -Fq 'src="/live.mp3"'
           echo "Caddy health route and radio page passed."
 
+      - name: Run real offline Piper to Liquidsoap to Icecast pipeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          liquidsoap --version
+          /tmp/piper-venv/bin/piper --version || true
+
+          # Real source tracks carry artist/title metadata, not fabricated worker events.
+          mkdir -p /run/venice-radio /srv/venice-tag/media /srv/venice-tag/dj-voice/ready
+          chmod 0770 /run/venice-radio
+          ffmpeg -hide_banner -loglevel error -f lavfi \
+            -i "sine=frequency=220:sample_rate=44100:duration=12" \
+            -metadata artist="Venice Lab Artist" -metadata title="First Test Track" \
+            -codec:a libmp3lame -b:a 128k /srv/venice-tag/media/01-first.mp3
+          ffmpeg -hide_banner -loglevel error -f lavfi \
+            -i "sine=frequency=220:sample_rate=44100:duration=12" \
+            -metadata artist="Venice Lab Artist" -metadata title="Second Test Track" \
+            -codec:a libmp3lame -b:a 128k /srv/venice-tag/media/02-second.mp3
+
+          export DJ_VOICE_SOCKET=/run/venice-radio/dj-request.sock
+          export DJ_VOICE_LIQUIDSOAP_SOCKET=/run/venice-radio/liquidsoap.sock
+          export DJ_VOICE_READY_DIR=/srv/venice-tag/dj-voice/ready
+          export DJ_VOICE_PIPER_BIN=/tmp/piper-venv/bin/piper
+          export DJ_VOICE_PIPER_MODEL=/tmp/venice-model/en_US-lessac-medium.onnx
+          export DJ_VOICE_PIPER_TIMEOUT=45
+          export DJ_VOICE_MAX_SECONDS=20
+          export DJ_VOICE_MAX_PENDING=1
+          export DJ_VOICE_OLLAMA_MODEL=
+          python3 services/dj_voice/dj_voice_worker.py >/tmp/venice-dj-worker.log 2>&1 &
+          DJ_PID=$!
+          echo "$DJ_PID" >/tmp/venice-dj-worker.pid
+
+          cat >/tmp/venice-dj-integration.liq <<'LIQ'
+          settings.log.stdout := true
+          settings.log.level := 4
+          %include "etc/liquidsoap/dj_voice.liq"
+          music = playlist(mode="randomize", reload_mode="watch", "/srv/venice-tag/media/")
+          radio = venice_dj_voice_program(music)
+          output.icecast(
+            %mp3(bitrate=128, samplerate=44100, stereo=true),
+            host="127.0.0.1",
+            port=8000,
+            password=environment.get(default="", "ICECAST_SOURCE_PASSWORD"),
+            mount="/live.mp3",
+            name="Venice Tag Radio Offline DJ Integration Test",
+            radio
+          )
+          LIQ
+          liquidsoap --check /tmp/venice-dj-integration.liq
+          ICECAST_SOURCE_PASSWORD="$ICECAST_SOURCE_PASSWORD" \
+            liquidsoap /tmp/venice-dj-integration.liq >/tmp/venice-liquidsoap.log 2>&1 &
+          LS_PID=$!
+          echo "$LS_PID" >/tmp/venice-liquidsoap.pid
+
+          cleanup() {
+            kill "$LS_PID" "$DJ_PID" 2>/dev/null || true
+            wait "$LS_PID" 2>/dev/null || true
+            wait "$DJ_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 60); do
+            if grep -q 'Queued offline DJ link:' /tmp/venice-dj-worker.log; then break; fi
+            if ! kill -0 "$LS_PID" 2>/dev/null; then
+              cat /tmp/venice-liquidsoap.log
+              exit 1
+            fi
+            if ! kill -0 "$DJ_PID" 2>/dev/null; then
+              cat /tmp/venice-dj-worker.log
+              exit 1
+            fi
+            sleep 1
+          done
+          grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log
+          ls -lh /srv/venice-tag/dj-voice/ready/dj_*.wav
+          python3 - <<'PY'
+          import glob, sys
+          sys.path.insert(0, "services/dj_voice")
+          from dj_voice_worker import validate_wav
+          files = glob.glob("/srv/venice-tag/dj-voice/ready/dj_*.wav")
+          assert files, "Piper did not create a final WAV clip"
+          for path in files:
+              duration = validate_wav(path)
+              print(f"Validated Piper WAV: {path} ({duration:.2f}s)")
+          PY
+          echo "Piper synthesized a valid voice clip and the worker queued it in real Liquidsoap."
+
+          # Capture the live Icecast output long enough for a track boundary and queued speech.
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8000/live.mp3 -o /dev/null --max-time 1; then break; fi
+            sleep 1
+          done
+          timeout 42 ffmpeg -hide_banner -loglevel error \
+            -i http://127.0.0.1:8000/live.mp3 -t 35 -ac 1 -ar 16000 \
+            -f wav /tmp/venice-live-capture.wav
+          test -s /tmp/venice-live-capture.wav
+
+          # The music bed is a 220 Hz pure tone. Speech adds broadband voice energy.
+          python3 - <<'PY'
+          import wave, numpy as np
+          path = "/tmp/venice-live-capture.wav"
+          with wave.open(path, "rb") as w:
+              rate = w.getframerate()
+              samples = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)
+          window = rate
+          ratios = []
+          for start in range(0, len(samples) - window, window // 2):
+              x = samples[start:start+window]
+              if np.max(np.abs(x)) < 50:
+                  continue
+              spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+              freq = np.fft.rfftfreq(len(x), 1 / rate)
+              voice = spectrum[(freq >= 300) & (freq <= 3400)].sum()
+              total = spectrum[(freq >= 80) & (freq <= 4000)].sum()
+              ratios.append(float(voice / max(total, 1)))
+          best = max(ratios, default=0.0)
+          print(f"Broadband voice-band energy ratios across live Icecast capture: {ratios}")
+          print(f"Maximum voice-band ratio: {best:.4f}")
+          assert best > 0.08, "No broadband voice-like segment detected in captured Icecast audio"
+          print("Detected speech-band audio in the actual Liquidsoap -> Icecast stream.")
+          PY
+
+          # Confirm the queue was consumed by Liquidsoap rather than merely generated.
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "services/dj_voice")
+          from dj_voice_worker import DJVoiceWorker
+          worker = DJVoiceWorker()
+          depth = worker.queue_depth()
+          print(f"Liquidsoap DJ queue depth after playback window: {depth}")
+          assert depth == 0, "DJ announcement remained queued; playback not confirmed"
+          PY
+          grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log
+          grep -Ei 'dj_[^ ]+\.wav|request.queue|dj_voice_queue' /tmp/venice-liquidsoap.log | tail -n 30 || true
+          echo "Offline DJ audio traversed Piper -> Liquidsoap -> Icecast and was detected in captured stream."
+
       - name: Generate real MP3 and verify browser + proxy stream through Caddy
         shell: bash
         run: |
           set -euo pipefail
-          ffmpeg -hide_banner -loglevel error -re \
-            -f lavfi -i "sine=frequency=880:sample_rate=44100:duration=35" \
-            -codec:a libmp3lame -b:a 96k -f mp3 \
-            "icecast://source:${ICECAST_SOURCE_PASSWORD}@127.0.0.1:8000/live.mp3" \
-            >/tmp/venice-ffmpeg.log 2>&1 &
-          FFMPEG_PID=$!
-          cleanup() {
-            kill "$FFMPEG_PID" 2>/dev/null || true
-            wait "$FFMPEG_PID" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          sleep 3
+          # The real Liquidsoap/Piper pipeline is already publishing to Icecast.
+          # Keep its worker and playout processes alive for the browser fetch.
+          sleep 2
 
           # Fetch actual Chromium via Playwright; no project dependency is added.
           npx --yes playwright install chromium
