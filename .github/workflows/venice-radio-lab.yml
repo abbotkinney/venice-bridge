@@ -71,6 +71,8 @@ jobs:
           set -euo pipefail
           SOURCE_PASSWORD="$(openssl rand -hex 24)"
           ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SOURCE_PASSWORD"
+          echo "::add-mask::$ADMIN_PASSWORD"
           mkdir -p /tmp/icecast/log
           WEBROOT="$(dpkg -L icecast2 | grep '/web$' | head -n 1)"
           ADMINROOT="$(dpkg -L icecast2 | grep '/admin$' | head -n 1)"
@@ -186,12 +188,12 @@ jobs:
           curl --fail --silent http://127.0.0.1:8088/ | grep -Fq 'src="/live.mp3"'
           echo "Caddy health route and radio page passed."
 
-      - name: Generate real MP3 and verify Icecast stream through Caddy
+      - name: Generate real MP3 and verify browser + proxy stream through Caddy
         shell: bash
         run: |
           set -euo pipefail
           ffmpeg -hide_banner -loglevel error -re \
-            -f lavfi -i "sine=frequency=880:sample_rate=44100:duration=25" \
+            -f lavfi -i "sine=frequency=880:sample_rate=44100:duration=35" \
             -codec:a libmp3lame -b:a 96k -f mp3 \
             "icecast://source:${ICECAST_SOURCE_PASSWORD}@127.0.0.1:8000/live.mp3" \
             >/tmp/venice-ffmpeg.log 2>&1 &
@@ -202,6 +204,71 @@ jobs:
           }
           trap cleanup EXIT
           sleep 3
+
+          # Fetch actual Chromium via Playwright; no project dependency is added.
+          npx --yes playwright install chromium
+          CHROMIUM="$(find "$HOME/.cache/ms-playwright" -type f \
+            \( -path '*/chrome-linux*/chrome' -o -path '*/chrome-headless-shell-linux*/chrome-headless-shell' \) \
+            -perm -u+x | head -n 1)"
+          test -n "$CHROMIUM"
+          echo "Headless browser: $CHROMIUM"
+
+          # This temporary page loads the real radio homepage in an iframe,
+          # then fetches the live mount from the same origin and reads MP3 bytes.
+          cat > web/radio/__browser-smoke.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>Venice browser smoke test</title>
+          <iframe id="radio" src="/" width="800" height="600"></iframe>
+          <pre id="result">RUNNING</pre>
+          <script>
+          (async () => {
+            const out = document.getElementById("result");
+            try {
+              const frame = document.getElementById("radio");
+              await new Promise((resolve, reject) => {
+                frame.onload = resolve;
+                frame.onerror = reject;
+                if (frame.contentDocument && frame.contentDocument.readyState === "complete") resolve();
+              });
+              const pageText = frame.contentDocument.body.innerText;
+              const pageOk = pageText.includes("Venice Tag Radio");
+              const response = await fetch("/live.mp3");
+              const reader = response.body.getReader();
+              const first = await reader.read();
+              const type = response.headers.get("content-type") || "";
+              const streamOk = response.ok && type.toLowerCase().includes("audio/mpeg")
+                && first.value && first.value.byteLength > 0;
+              await reader.cancel();
+              document.body.dataset.page = pageOk ? "pass" : "fail";
+              document.body.dataset.stream = streamOk ? "pass" : "fail";
+              out.textContent = JSON.stringify({
+                browser: "Chromium",
+                homepageRendered: pageOk,
+                streamHttpStatus: response.status,
+                streamContentType: type,
+                firstChunkBytes: first.value ? first.value.byteLength : 0,
+                streamReceivedInBrowser: !!streamOk
+              }, null, 2);
+            } catch (error) {
+              document.body.dataset.error = "true";
+              out.textContent = String(error && error.stack || error);
+            }
+          })();
+          </script>
+          HTML
+
+          "$CHROMIUM" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --no-zygote --dump-dom --virtual-time-budget=10000 \
+            http://127.0.0.1:8088/__browser-smoke.html > /tmp/venice-browser-dom.html
+          cat /tmp/venice-browser-dom.html
+          grep -Fq 'data-page="pass"' /tmp/venice-browser-dom.html
+          grep -Fq 'data-stream="pass"' /tmp/venice-browser-dom.html
+          grep -Fq '"homepageRendered": true' /tmp/venice-browser-dom.html
+          grep -Fq '"streamReceivedInBrowser": true' /tmp/venice-browser-dom.html
+          echo "Headless Chromium rendered the radio homepage and received MP3 bytes from Caddy -> Icecast."
+
+          # Independent raw HTTP stream check remains as a second client test.
           set +e
           curl --silent --show-error --max-time 4 \
             -D /tmp/venice-stream.headers \
@@ -213,7 +280,7 @@ jobs:
           grep -Eiq '^Content-Type: audio/mpeg' /tmp/venice-stream.headers
           test -s /tmp/venice-stream.sample
           file /tmp/venice-stream.sample
-          echo "Real MP3 bytes received through Caddy -> Icecast."
+          echo "Real MP3 bytes received through Caddy -> Icecast via curl too."
 
       - name: Report versions and service logs
         if: always()
