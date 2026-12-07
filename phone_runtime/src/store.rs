@@ -6,7 +6,7 @@
 // clock is needed. Writes go to a .tmp file and are renamed into place, so a crash never leaves
 // a half-written frame. With no directory (tests) frames live in memory.
 
-use crate::mesh::{now_secs, T_SOS};
+use crate::mesh::{now_secs, T_SOS, T_SOSB};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ impl Store {
             .filter(|(_, m)| m.expires > now)
             .map(|(i, m)| (*i, *m))
             .collect();
-        v.sort_by_key(|(_, m)| (std::cmp::Reverse(m.ftype == T_SOS), std::cmp::Reverse(m.seq)));
+        v.sort_by_key(|(_, m)| (std::cmp::Reverse(matches!(m.ftype, T_SOS | T_SOSB)), std::cmp::Reverse(m.seq)));
         v.into_iter().take(limit).map(|(i, _)| i).collect()
     }
 
@@ -156,6 +156,16 @@ mod tests {
         assert_eq!(s.ids(10), vec![3, 4, 2, 1]);
         assert_eq!(s.ids(1), vec![3]);
         assert_eq!(s.get(2).unwrap(), b"b");
+    }
+
+    #[test]
+    fn plain_and_structured_sos_both_precede_newest_first_messages() {
+        let mut s = Store::default();
+        s.put(1, T_MSG, 3600, b"old");
+        s.put(2, T_SOSB, 3600, b"structured");
+        s.put(3, T_MSG, 3600, b"new");
+        s.put(4, T_SOS, 3600, b"plain");
+        assert_eq!(s.ids(10), vec![4, 2, 3, 1]);
     }
 
     #[test]
