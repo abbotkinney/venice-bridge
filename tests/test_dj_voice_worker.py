@@ -79,5 +79,20 @@ class DJVoiceWorkerTests(unittest.TestCase):
             instance.shutdown.assert_called_once_with(__import__("socket").SHUT_WR)
             sock.assert_called_once()
 
+    def test_liquidsoap_end_sentinel_without_trailing_newline(self):
+        worker = DJVoiceWorker()
+        with patch("services.dj_voice.dj_voice_worker.socket.socket") as sock:
+            instance = sock.return_value.__enter__.return_value
+            instance.recv.side_effect = [b"END"]
+            self.assertEqual(worker.liquidsoap_command("dj_voice_queue.queue"), "END")
+
+    def test_liquidsoap_command_error_is_rejected(self):
+        worker = DJVoiceWorker()
+        with patch("services.dj_voice.dj_voice_worker.socket.socket") as sock:
+            instance = sock.return_value.__enter__.return_value
+            instance.recv.side_effect = [b"ERROR: unknown command\nEND"]
+            with self.assertRaises(RuntimeError):
+                worker.liquidsoap_command("dj_voice_queue.no_such_command")
+
 if __name__ == "__main__":
     unittest.main()
