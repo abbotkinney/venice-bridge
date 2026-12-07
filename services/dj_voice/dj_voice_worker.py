@@ -124,15 +124,24 @@ class DJVoiceWorker:
             conn.settimeout(3)
             conn.connect(str(self.liquidsoap_socket))
             conn.sendall((command + "\n").encode("utf-8"))
+            # Liquidsoap's Unix socket command server reads the request stream
+            # through EOF. Half-close the write side before waiting for END.
+            conn.shutdown(socket.SHUT_WR)
             response = bytearray()
-            while b"END\n" not in response and len(response) < 8192:
+            while not response.rstrip().endswith(b"END") and len(response) < 8192:
                 chunk = conn.recv(1024)
                 if not chunk:
                     break
                 response.extend(chunk)
         reply = response.decode("utf-8", errors="replace")
-        if "END\n" not in reply or "error" in reply.lower():
-            raise RuntimeError(f"Liquidsoap command failed: {reply[-500:]}")
+        lines = [line.strip() for line in reply.splitlines() if line.strip()]
+        # Liquidsoap versions differ on whether the END sentinel has a final
+        # newline. Accept either representation, but still fail on explicit
+        # command errors rather than matching the word "error" anywhere.
+        if not lines or lines[-1] != "END" or any(
+            line.lower().startswith(("error:", "error ")) for line in lines
+        ):
+            raise RuntimeError(f"Liquidsoap command failed: {reply[-500:]!r}")
         return reply
 
     def queue_depth(self):
