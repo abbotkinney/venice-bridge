@@ -159,15 +159,17 @@ jobs:
         run: |
           set -eux
           docker pull caddy:2-alpine
-          docker run --rm \
+          docker run --rm --entrypoint caddy \
             -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             -v "$PWD/web/radio:/srv:ro" \
             caddy:2-alpine \
             validate --config /etc/caddy/Caddyfile --adapter caddyfile
           docker run -d --name venice-radio-caddy --network host \
+            --entrypoint caddy \
             -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             -v "$PWD/web/radio:/srv:ro" \
-            caddy:2-alpine
+            caddy:2-alpine \
+            run --config /etc/caddy/Caddyfile --adapter caddyfile
           docker exec venice-radio-caddy caddy version
 
       - name: Verify health and static frontend through Caddy
