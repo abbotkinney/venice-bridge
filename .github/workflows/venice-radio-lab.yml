@@ -288,6 +288,11 @@ jobs:
           export DJ_VOICE_MAX_SECONDS=20
           export DJ_VOICE_MAX_PENDING=1
           export DJ_VOICE_OLLAMA_MODEL=
+          {
+            echo "DJ_VOICE_SOCKET=$DJ_VOICE_SOCKET"
+            echo "DJ_VOICE_LIQUIDSOAP_SOCKET=$DJ_VOICE_LIQUIDSOAP_SOCKET"
+            echo "DJ_VOICE_READY_DIR=$DJ_VOICE_READY_DIR"
+          } >> "$GITHUB_ENV"
           python3 services/dj_voice/dj_voice_worker.py >/tmp/venice-dj-worker.log 2>&1 &
           DJ_PID=$!
           echo "$DJ_PID" >/tmp/venice-dj-worker.pid
@@ -295,11 +300,11 @@ jobs:
           sed \
             -e "s|/run/venice-radio|$RADIO_RUNTIME|g" \
             etc/liquidsoap/dj_voice.liq > /tmp/venice-dj-voice-test.liq
-          cat >/tmp/venice-dj-integration.liq <<'LIQ'
+          cat >/tmp/venice-dj-integration.liq <<LIQ
           settings.log.stdout := true
           settings.log.level := 4
           %include "/tmp/venice-dj-voice-test.liq"
-          music = playlist(mode="randomize", reload_mode="watch", "$RUNNER_TEMP/venice-tag/media/")
+          music = playlist(mode="randomize", reload_mode="watch", "$RADIO_DATA/media/")
           radio = venice_dj_voice_program(music)
           output.icecast(
             %mp3(bitrate=128, samplerate=44100, stereo=true),
@@ -337,7 +342,7 @@ jobs:
           import glob, os, sys
           sys.path.insert(0, "services/dj_voice")
           from dj_voice_worker import validate_wav
-          files = glob.glob("$RUNNER_TEMP/venice-tag/dj-voice/ready/dj_*.wav")
+          files = glob.glob(os.path.join(os.environ["DJ_VOICE_READY_DIR"], "dj_*.wav"))
           assert files, "Piper did not create a final WAV clip"
           for path in files:
               duration = validate_wav(path)
