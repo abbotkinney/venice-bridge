@@ -30,7 +30,10 @@ def venice_dj_voice_program(music) =
   # method dispatch on the playlist. This is supported by Liquidsoap 2.2.x.
   music_with_events = source.on_track(music, venice_dj_voice_track_event)
   # Re-evaluate only at track boundaries. Queued speech cannot preempt music.
-  fallback(track_sensitive=true, [dj_voice_queue, music_with_events])
+  # request.queue is fallible when empty. mksafe gives fallback an
+  # infallible source by emitting silence while no announcement is queued.
+  dj_voice_queue_safe = mksafe(dj_voice_queue)
+  fallback(track_sensitive=true, [dj_voice_queue_safe, music_with_events])
 end
 
 # CI note: exercise this source normalization with the pinned Ubuntu Liquidsoap package.
