@@ -1,0 +1,34 @@
+name: Radio web frontend
+
+on:
+  push:
+    paths:
+      - "deploy/caddy/**"
+      - "web/radio/**"
+      - ".github/workflows/radio-web.yml"
+  pull_request:
+    paths:
+      - "deploy/caddy/**"
+      - "web/radio/**"
+      - ".github/workflows/radio-web.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Caddy configuration
+        run: |
+          docker run --rm \
+            -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/web/radio:/srv:ro" \
+            caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Verify stream route and player mount
+        run: |
+          grep -Fq 'reverse_proxy 127.0.0.1:8000' deploy/caddy/Caddyfile
+          grep -Fq 'src="/live.mp3"' web/radio/index.html
+          ! grep -Eq 'handle[[:space:]]+/admin|reverse_proxy.*/admin' deploy/caddy/Caddyfile

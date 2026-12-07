@@ -1,0 +1,22 @@
+services:
+  radio-web:
+    image: caddy:2-alpine
+    container_name: venice-radio-caddy
+    restart: unless-stopped
+    # Linux host networking lets Caddy reach loopback-only Icecast without
+    # publishing Icecast's source/admin port to the LAN.
+    network_mode: host
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../web/radio:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  caddy_data:
+  caddy_config:

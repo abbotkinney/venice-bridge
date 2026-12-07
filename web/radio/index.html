@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081a27">
+  <meta name="description" content="Venice Tag Radio — local music, local voices.">
+  <title>Venice Tag Radio</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #081a27;
+      color: #f3fbfa;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(ellipse at 12% 8%, rgba(70, 215, 190, .24), transparent 38%),
+        radial-gradient(ellipse at 90% 90%, rgba(100, 111, 220, .25), transparent 42%),
+        linear-gradient(145deg, #071923, #102b3b 58%, #171b35);
+    }
+    main {
+      width: min(100%, 520px);
+      padding: clamp(24px, 6vw, 42px);
+      border: 1px solid rgba(194, 239, 232, .18);
+      border-radius: 28px;
+      background: linear-gradient(145deg, rgba(18, 49, 58, .92), rgba(11, 25, 43, .94));
+      box-shadow: 0 28px 90px rgba(0, 0, 0, .38);
+    }
+    .eyebrow {
+      margin: 0 0 18px;
+      color: #72e3c8;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .19em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(2.6rem, 12vw, 4.8rem);
+      line-height: .92;
+      letter-spacing: -.075em;
+    }
+    .subtitle {
+      margin: 18px 0 30px;
+      color: #b3c9cb;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 16px;
+      padding: 8px 11px;
+      border: 1px solid rgba(114, 227, 200, .24);
+      border-radius: 999px;
+      color: #bcefe3;
+      background: rgba(66, 178, 158, .09);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .08em;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #72e3c8;
+      box-shadow: 0 0 14px rgba(114, 227, 200, .8);
+    }
+    audio { display: block; width: 100%; margin: 4px 0 18px; }
+    .hint {
+      margin: 0;
+      color: #8fa9b0;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    footer {
+      margin-top: 30px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(194, 239, 232, .12);
+      color: #78939d;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .dot { animation: breathe 2.4s ease-in-out infinite; }
+      @keyframes breathe { 50% { opacity: .45; } }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Venice Tag · Local Radio</p>
+    <h1>Stay<br>tuned.</h1>
+    <p class="subtitle">Local music. Local voices. A little signal from Venice Beach.</p>
+
+    <div class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="stream-status">READY TO CONNECT</span>
+    </div>
+
+    <audio id="radio-player" controls preload="none">
+      <source src="/live.mp3" type="audio/mpeg">
+      Your browser does not support HTML audio.
+    </audio>
+
+    <p class="hint">Press play to connect to the live stream. Playback depends on the local radio server being online.</p>
+    <footer>Venice Beach · 90291 · Offline-first by design</footer>
+  </main>
+
+  <script>
+    const player = document.getElementById("radio-player");
+    const status = document.getElementById("stream-status");
+
+    player.addEventListener("playing", () => {
+      status.textContent = "ON AIR · CONNECTED";
+    });
+    player.addEventListener("waiting", () => {
+      status.textContent = "BUFFERING";
+    });
+    player.addEventListener("stalled", () => {
+      status.textContent = "STREAM STALLED";
+    });
+    player.addEventListener("pause", () => {
+      status.textContent = player.currentTime > 0 ? "PAUSED" : "READY TO CONNECT";
+    });
+    player.addEventListener("error", () => {
+      status.textContent = "STREAM UNAVAILABLE";
+    });
+  </script>
+</body>
+</html>
