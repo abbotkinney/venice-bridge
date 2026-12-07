@@ -20,8 +20,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Check out isolated test branch
-        uses: actions/checkout@v4
+      - name: SHA-256-aware checkout of isolated test branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euxo pipefail
+          # This repository uses 64-hex SHA-256 object IDs. Do not let
+          # checkout initialize a default SHA-1 repository.
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin \
+            "refs/heads/${GITHUB_REF_NAME}:refs/remotes/origin/${GITHUB_REF_NAME}"
+          git checkout --detach "$GITHUB_SHA"
+          OBJECT_FORMAT="$(git rev-parse --show-object-format)"
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+          printf 'Git object format: %s\n' "$OBJECT_FORMAT"
+          printf 'Checked out commit: %s\n' "$CHECKED_OUT_SHA"
+          test "$OBJECT_FORMAT" = "sha256"
+          test "${#CHECKED_OUT_SHA}" -eq 64
+          test "$CHECKED_OUT_SHA" = "$GITHUB_SHA"
 
       - name: Record runner details
         run: |
