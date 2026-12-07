@@ -199,7 +199,7 @@ A new adapter must pass the shared adapter conformance suite before it can be en
 The current repository has multiple legitimate layers. They must be documented accurately rather than flattened into one count:
 
 - Venice Bridge mesh frame registry (current Bridge assigns IDs 0–6 and 8–9; 7 and 10–15 are not available for casual reuse without registry review).
-- Legacy phone-runtime protocol registry, which has a conflicting historical meaning for frame type 9. The recovered runtime uses a distinct protocol major; keep the explicit version boundary until an authenticated adapter is tested.
+- Legacy phone-runtime protocol registry, which has a conflicting historical meaning for frame type 9. The recovered runtime currently exists on the separate draft integration candidate in PR #11, not on this proposal's canonical base branch. Its distinct protocol major and explicit version boundary must be preserved until that candidate is reviewed and an authenticated adapter is tested.
 - LoRa shard framing / Reed–Solomon layer.
 - Meshtastic protobuf serial framing in `lora_link`; its field-number source needs validation against target firmware before production claims.
 - BeachBoard event schema and Venice Voice VNOTE payload are module/application schemas, not transport adapters.
