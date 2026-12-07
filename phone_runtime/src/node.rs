@@ -356,7 +356,7 @@ mod tests {
         let mut ack_count = 0;
         while let Some(ev) = b.mesh.pop_event() {
             if ev.first() == Some(&1) {
-                if parse(&ev[9..]).map(|p| p.ftype) == Some(crate::mesh::T_ACK) {
+                if crate::mesh::parse(&ev[9..]).map(|p| p.ftype) == Some(crate::mesh::T_ACK) {
                     ack_count += 1;
                 }
             }
