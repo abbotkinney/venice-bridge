@@ -24,6 +24,7 @@ pub mod board;
 pub mod identity;
 pub mod ledger_policy;
 pub mod transport;
+pub mod adapter;
 pub mod clock;
 pub mod envelope_framing;
 pub mod prudence_glue;
