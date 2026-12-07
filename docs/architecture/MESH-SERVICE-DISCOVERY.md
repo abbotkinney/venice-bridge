@@ -35,7 +35,7 @@ A route hint contains destination NodeId, immediate next-hop NodeId, hop count, 
 
 The current `RouteTable` is a deterministic route-selection primitive, not an end-to-end router. The transport/runtime must implement peer-down invalidation and forwarding integration separately. Do not change `Mesh::on_frame` flood behavior until a separately tested route-forwarding stage exists.
 
-## Adapter contract (next integration stage)
+## LAN adapter status\n\nThe signed IPv4 multicast adapter is implemented in `lan_discovery.rs`; see `docs/architecture/LAN-DISCOVERY-ADAPTER.md`. It is link-local only (multicast TTL 1), verifies Ed25519 signatures and exact local enrollment, and feeds accepted advertisements into the registry. It does not yet establish authenticated mesh peers or gossip advertisements across LoRa/other mesh links.\n\n## Adapter contract (next integration stage)
 
 1. Discover transport neighbors without assuming internet access.
 2. Authenticate each neighbor using the existing Venice identity/enrollment boundary.
