@@ -1,8 +1,8 @@
-//! Recovered FTW spare-phone runtime, kept isolated from the active Venice Bridge
-//! protocol until the legacy frame registry and current BeachBoard registry are reconciled.
+//! Recovered FTW spare-phone runtime, isolated from the active Venice Bridge
+//! application modules while the two generations' wire registries are reconciled.
 //!
-//! This crate reuses the historical Mesh/App/LoRa/Voice implementation as one
-//! compilable unit. It is not yet the production Android/JNI boundary.
+//! The crate owns the legacy Mesh/App/LoRa/voice-note loop. Platform adapters call
+//! node::call / node::poll; deterministic tests exercise the same loop without Android.
 
 pub mod app;
 pub mod lora;
@@ -11,4 +11,7 @@ pub mod node;
 pub mod store;
 pub mod voice;
 
-pub use node::{call, poll, Node};
+#[cfg(target_os = "android")]
+mod jni_api;
+
+pub use node::{call, poll};
