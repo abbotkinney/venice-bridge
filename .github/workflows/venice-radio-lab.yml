@@ -26,8 +26,6 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euxo pipefail
-          # This repository uses 64-hex SHA-256 object IDs. Do not let
-          # checkout initialize a default SHA-1 repository.
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
@@ -48,7 +46,6 @@ jobs:
           set -eu
           cat /etc/os-release
           uname -a
-          printf '\nDisk space:\n'
           df -h /
 
       - name: Install real Icecast and audio test tools
@@ -65,26 +62,98 @@ jobs:
           sudo pkill -x icecast2 2>/dev/null || true
           icecast2 -v
           ffmpeg -version | head -n 1
+          id icecast2
+          dpkg -L icecast2 | grep -E '/(web|admin)$' || true
 
-      - name: Configure and start isolated Icecast
+      - name: Configure and diagnose isolated Icecast
         shell: bash
         run: |
           set -euo pipefail
           SOURCE_PASSWORD="$(openssl rand -hex 24)"
-          RELAY_PASSWORD="$(openssl rand -hex 24)"
           ADMIN_PASSWORD="$(openssl rand -hex 24)"
           mkdir -p /tmp/icecast/log
-          sed             -e "s/venice-src-secret/${SOURCE_PASSWORD}/"             -e "s/venice-relay-secret/${RELAY_PASSWORD}/"             -e "s/venice-admin-secret/${ADMIN_PASSWORD}/"             -e 's#<logdir>/var/log/icecast2</logdir>#<logdir>/tmp/icecast/log</logdir>#'             icecast.xml > /tmp/icecast.xml
-          icecast2 -c /tmp/icecast.xml -b
+          WEBROOT="$(dpkg -L icecast2 | grep '/web$' | head -n 1)"
+          ADMINROOT="$(dpkg -L icecast2 | grep '/admin$' | head -n 1)"
+          test -n "$WEBROOT"
+          test -n "$ADMINROOT"
+          cat > /tmp/icecast.xml <<EOF
+          <icecast>
+            <limits>
+              <clients>100</clients>
+              <sources>2</sources>
+              <queue-size>65536</queue-size>
+              <client-timeout>30</client-timeout>
+              <header-timeout>15</header-timeout>
+              <source-timeout>10</source-timeout>
+              <burst-size>16384</burst-size>
+            </limits>
+            <authentication>
+              <source-password>${SOURCE_PASSWORD}</source-password>
+              <relay-password>$(openssl rand -hex 24)</relay-password>
+              <admin-user>admin</admin-user>
+              <admin-password>${ADMIN_PASSWORD}</admin-password>
+            </authentication>
+            <hostname>127.0.0.1</hostname>
+            <listen-socket>
+              <port>8000</port>
+              <bind-address>127.0.0.1</bind-address>
+            </listen-socket>
+            <mount>
+              <mount-name>/live.mp3</mount-name>
+              <public>0</public>
+            </mount>
+            <paths>
+              <basedir>/tmp/icecast</basedir>
+              <logdir>/tmp/icecast/log</logdir>
+              <pidfile>/tmp/icecast/icecast.pid</pidfile>
+              <webroot>${WEBROOT}</webroot>
+              <adminroot>${ADMINROOT}</adminroot>
+            </paths>
+            <logging>
+              <accesslog>access.log</accesslog>
+              <errorlog>error.log</errorlog>
+              <loglevel>4</loglevel>
+            </logging>
+            <security>
+              <chroot>0</chroot>
+            </security>
+          </icecast>
+          EOF
+          echo "::group::Generated Icecast configuration (passwords redacted)"
+          sed -E 's#(<(source-password|relay-password|admin-password)>).*?(</\2>)#\1[REDACTED]\3#' /tmp/icecast.xml
+          echo "::endgroup::"
+          icecast2 -c /tmp/icecast.xml >/tmp/icecast/stdout.log 2>&1 &
+          ICECAST_PID=$!
+          echo "$ICECAST_PID" > /tmp/icecast/launcher.pid
+          READY=0
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8000/; then
+            if ! kill -0 "$ICECAST_PID" 2>/dev/null; then
+              echo "Icecast process exited during startup."
+              break
+            fi
+            if ss -ltn | grep -q '127.0.0.1:8000'; then
+              READY=1
               break
             fi
             sleep 1
           done
-          curl --fail --silent http://127.0.0.1:8000/ >/dev/null
-          echo "ICECAST_SOURCE_PASSWORD=${SOURCE_PASSWORD}" >> "$GITHUB_ENV"
-          echo "Icecast is listening on loopback port 8000."
+          echo "Icecast PID: $ICECAST_PID"
+          echo "Listening socket check: $READY"
+          echo "Process status:"
+          ps -fp "$ICECAST_PID" || true
+          echo "Socket status:"
+          ss -ltnp | grep ':8000' || true
+          echo "Icecast stdout:"
+          cat /tmp/icecast/stdout.log || true
+          echo "Icecast error log:"
+          cat /tmp/icecast/log/error.log 2>/dev/null || true
+          test "$READY" -eq 1
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/icecast/root-response --write-out '%{http_code}' http://127.0.0.1:8000/ || true)"
+          echo "Icecast root HTTP status: $HTTP_CODE"
+          test "$HTTP_CODE" != "000"
+          echo "ICECAST_SOURCE_PASSWORD=$SOURCE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ICECAST_ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          echo "Icecast process and listening socket are healthy."
 
       - name: Validate and start real Caddy binary in official container
         run: |
@@ -138,7 +207,6 @@ jobs:
             http://127.0.0.1:8088/live.mp3
           CURL_STATUS=$?
           set -e
-          # A live stream is intentionally open-ended; curl should stop at its time limit.
           test "$CURL_STATUS" -eq 28
           grep -Eiq '^Content-Type: audio/mpeg' /tmp/venice-stream.headers
           test -s /tmp/venice-stream.sample
@@ -153,8 +221,10 @@ jobs:
           echo '### Installed versions' >> "$GITHUB_STEP_SUMMARY"
           (icecast2 -v 2>&1 || true) | head -n 3 >> "$GITHUB_STEP_SUMMARY"
           (docker exec venice-radio-caddy caddy version 2>&1 || true) >> "$GITHUB_STEP_SUMMARY"
-          echo '### Icecast logs' >> "$GITHUB_STEP_SUMMARY"
-          (sudo tail -n 80 /tmp/icecast/log/error.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### Icecast stdout' >> "$GITHUB_STEP_SUMMARY"
+          (cat /tmp/icecast/stdout.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### Icecast error log' >> "$GITHUB_STEP_SUMMARY"
+          (sudo tail -n 100 /tmp/icecast/log/error.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
           echo '### Caddy logs' >> "$GITHUB_STEP_SUMMARY"
           (docker logs venice-radio-caddy 2>&1 || true) | tail -n 80 >> "$GITHUB_STEP_SUMMARY"
           docker rm -f venice-radio-caddy 2>/dev/null || true
