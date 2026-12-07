@@ -11,7 +11,11 @@ settings.server.socket := true
 settings.server.socket.path := "/run/venice-radio/liquidsoap.sock"
 settings.server.socket.permissions := 0o660
 
-dj_voice_queue = request.queue(id="dj_voice_queue")
+# Keep the command-addressable request queue separate from its generic playback
+# wrapper. source.dynamic exposes a plain source('a), avoiding concrete queue
+# methods leaking into fallback's source-list type inference on Liquidsoap 2.2.
+dj_voice_queue_raw = request.queue(id="dj_voice_queue")
+dj_voice_queue = source.dynamic(fun () -> dj_voice_queue_raw)
 
 def venice_dj_voice_track_event(m) =
   artist = m["artist"]
