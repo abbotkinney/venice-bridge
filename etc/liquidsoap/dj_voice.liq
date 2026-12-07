@@ -11,18 +11,24 @@ settings.server.socket := true
 settings.server.socket.path := "/run/venice-radio/liquidsoap.sock"
 settings.server.socket.permissions := 0o660
 
+# Keep the request queue fallible: it must be skipped while empty so fallback
+# can select music. The music source is the safe final fallback.
 dj_voice_queue = request.queue(id="dj_voice_queue")
 
 def venice_dj_voice_track_event(m) =
   artist = m["artist"]
   title = m["title"]
-  payload = "#{artist}|#{title}\n"
+  payload = "#{artist}|#{title}\\n"
+  print("Venice DJ track event: #{artist} / #{title}")
   # Datagram is best-effort. A missing worker must never block playout.
   ignore(process.run("printf '%s' #{process.quote(payload)} | socat - UNIX-SENDTO:/run/venice-radio/dj-request.sock"))
 end
 
 def venice_dj_voice_program(music) =
-  music.on_track(venice_dj_voice_track_event)
-  # Re-evaluate only at track boundaries. Queued speech cannot preempt music.
-  fallback(track_sensitive=true, [dj_voice_queue, music])
+  # Liquidsoap 2.2's source.on_track takes (source, metadata callback).
+  music_with_events = source.on_track(music, venice_dj_voice_track_event)
+  # Make MUSIC safe, not the request queue. Making an empty request queue safe
+  # would make it permanently selectable and starve the music source.
+  music_safe = mksafe(music_with_events)
+  fallback(track_sensitive=true, [dj_voice_queue, music_safe])
 end
