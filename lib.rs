@@ -546,6 +546,8 @@ pub enum EvidenceError {
     NoEvidence,
     PostNotSuccessful,
     DuplicateReceipt(Hash32),
+    /// One witness may contribute at most one receipt to a single claim.
+    DuplicateIssuer(NodeId),
     MissingReceipt(Hash32),
     SelfAttested,
     SubjectMismatch,
@@ -562,6 +564,7 @@ impl fmt::Display for EvidenceError {
             Self::NoEvidence => write!(f, "post cites no evidence receipt"),
             Self::PostNotSuccessful => write!(f, "only successful actions earn points"),
             Self::DuplicateReceipt(_) => write!(f, "post cites the same receipt twice"),
+            Self::DuplicateIssuer(_) => write!(f, "post cites more than one receipt from the same issuer"),
             Self::BeneficiaryMismatch => {
                 write!(f, "evidence receipt attests a different node")
             }
@@ -677,12 +680,16 @@ pub fn verify_action_for_points(
         return Err(EvidenceError::NoEvidence);
     }
     let mut evidence_ids = Vec::with_capacity(post.evidence_hashes.len());
+    let mut issuer_ids = BTreeSet::new();
     let mut trusted_corroboration = false;
     for id in &post.evidence_hashes {
         if evidence_ids.contains(id) {
             return Err(EvidenceError::DuplicateReceipt(*id));
         }
         let receipt = evidence.get(id).ok_or(EvidenceError::MissingReceipt(*id))?;
+        if !issuer_ids.insert(receipt.issuer) {
+            return Err(EvidenceError::DuplicateIssuer(receipt.issuer));
+        }
         if receipt.issuer == post.author {
             return Err(EvidenceError::SelfAttested);
         }
@@ -2026,6 +2033,26 @@ mod tests {
         assert_eq!(
             f.verify(&f.signed(0, 50, vec![r, r])),
             Err(EvidenceError::DuplicateReceipt(r))
+        );
+    }
+
+    #[test]
+    fn pop022_distinct_receipts_from_one_issuer_are_rejected() {
+        let mut f = fixture();
+        let first = f.trusted_receipt();
+        let second = f.evidence.insert(EvidenceReceipt::sign(
+            f.witness.node_id,
+            f.author.node_id,
+            subject(50),
+            ActionKind::CustodyPersisted,
+            ActionResult::Success,
+            subject(96), // distinct receipt ID, same issuer and same claim
+            &f.witness_key,
+        ));
+        assert_ne!(first, second);
+        assert_eq!(
+            f.verify(&f.signed(0, 50, vec![first, second])),
+            Err(EvidenceError::DuplicateIssuer(f.witness.node_id))
         );
     }
 
