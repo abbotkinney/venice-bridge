@@ -248,4 +248,26 @@ mod tests {
         packet[0] ^= 1;
         assert!(decode_signed(&packet).is_err());
     }
+    #[test]
+    fn modified_domain_separator_is_rejected() {
+        let key = SigningKey::from_bytes(&[45; 32]);
+        let mut packet = encode_signed(&advertisement(&key), &key).unwrap();
+        packet[0] ^= 1;
+        assert_eq!(decode_signed(&packet), Err(LanDiscoveryError::InvalidAdvertisement));
+    }
+
+    #[test]
+    fn signature_created_under_wrong_domain_is_rejected() {
+        let key = SigningKey::from_bytes(&[46; 32]);
+        let ad = advertisement(&key);
+        let public_key = key.verifying_key().to_bytes();
+
+        let mut wrong_domain_bytes = signing_bytes(&ad, &public_key);
+        wrong_domain_bytes[0] ^= 1;
+        let wrong_domain_signature = key.sign(&wrong_domain_bytes).to_bytes();
+
+        let mut packet = signing_bytes(&ad, &public_key);
+        packet.extend_from_slice(&wrong_domain_signature);
+        assert_eq!(decode_signed(&packet), Err(LanDiscoveryError::InvalidSignature));
+    }
 }
