@@ -343,6 +343,30 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_voice_note_frame_creates_one_delivery_and_one_ack() {
+        let (mut a, mut b, da, db) = pair();
+        let pcm: Vec<i16> = (0..1600).map(|i| ((i as f32 * 0.2).sin() * 8000.0) as i16).collect();
+        let blob = encode_note(&pcm).unwrap();
+        let frame = a.app.send_voice(b.app.my_id, &blob, 200);
+        b.mesh.on_frame(1, &frame);
+        b.mesh.on_frame(1, &frame); // radio/peer retransmission of the same logical frame
+        b.settle();
+
+        assert_eq!(b.app.msgs.len(), 1, "duplicate VNOTE must not create a second inbox item");
+        let mut ack_count = 0;
+        while let Some(ev) = b.mesh.pop_event() {
+            if ev.first() == Some(&1) {
+                if parse(&ev[9..]).map(|p| p.ftype) == Some(crate::mesh::T_ACK) {
+                    ack_count += 1;
+                }
+            }
+        }
+        assert_eq!(ack_count, 1, "duplicate VNOTE must produce one delivery ACK");
+        let _ = fs::remove_dir_all(&da);
+        let _ = fs::remove_dir_all(&db);
+    }
+
+    #[test]
     fn voice_note_end_to_end() {
         let (mut a, mut b, da, db) = pair();
         let b_id = b.app.my_id as i64;
