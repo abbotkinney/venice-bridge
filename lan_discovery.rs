@@ -14,7 +14,7 @@ pub const MULTICAST_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 77, 77);
 pub const MULTICAST_PORT: u16 = 47_777;
 pub const MAX_DATAGRAM_BYTES: usize = 512;
 const MAGIC: &[u8; 4] = b"VSD1";
-const SIGNATURE_DOMAIN: &[u8] = b"VENICE/SERVICE-DISCOVERY/V1\\0";
+const SIGNATURE_DOMAIN: &[u8] = b"VENICE/SERVICE-DISCOVERY/V1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanDiscoveryError {
