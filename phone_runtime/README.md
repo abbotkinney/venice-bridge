@@ -22,6 +22,8 @@ The JNI bridge is gated to Android targets. The core crate is otherwise host-tes
 
 This crate deliberately retains the legacy frame registry independently from the current Venice Bridge registry. In the legacy runtime, frame type 9 is structured SOS (`T_SOSB`). In the active Venice Bridge workspace, frame type 9 is BeachBoard (`T_BOARD`). They are incompatible wire meanings and MUST NOT be merged or exchanged as if they were the same protocol.
 
+The recovered runtime now emits protocol major **3** in the two-bit version field of its frame header; the active workspace remains protocol major **2**. Its parser accepts only major 3, and the host test verifies that an otherwise identical major-2/tag-9 frame is rejected. This is an explicit protocol-version boundary, not a tag alias or an automatic v2-to-v3 migration. Mixed deployments require a separately specified, authenticated adapter/gateway; do not bridge arbitrary v2 and v3 payloads by rewriting the version bits.
+
 The recovered phone runtime also has its own legacy Mesh and Store implementations. The active Venice Bridge Mesh has a different API, including a Transport abstraction and different registry ownership. This PR does not silently substitute one for the other. The immediate objective is to compile and exercise the recovered end-to-end legacy runtime, then build an explicit versioned adapter between its application messages and the current Venice Bridge envelope/board/passport layers.
 
 ## Current voice-note path
@@ -38,7 +40,7 @@ There is an existing deterministic two-node runtime test named `voice_note_end_t
 
 Known limitations to keep visible:
 - The voice artifact's default mu-law fallback cannot fit a 15-second note into the 8 KiB single-frame cap; it supports shorter clips only. The optional Codec2 feature must be compiled and verified separately before claiming 15-second notes.
-- The legacy VNOTE payload uses a single mesh frame, not a chunked multi-frame transfer.
+- The legacy VNOTE payload still uses a single mesh frame, not a chunked multi-frame transfer. Protocol v3 does not itself fragment audio or make 8 KiB voice blobs fit SF7/SF8 radio frames.
 - The recovered legacy runtime is not yet wired to the active Venice Bridge Passport identity, secure envelope, or current mesh. Do not claim end-to-end encryption from the frame type or ACK.
 - The current legacy mesh exposes all accepted frames to its local App queue; directed destination filtering is in App::ingest. This is acceptable for a single-process host simulation but must be reviewed before using intermediate relay nodes as privacy boundaries.
 - Delivery ACK in this legacy app means the recipient App accepted the message; it is not a durable independent custody witness or a Proof of Prudence record.
@@ -51,6 +53,12 @@ BeachBoard remains in the active Venice Bridge crate and is not copied into this
 - no automatic ledger writes from event prompt display or community activity.
 
 No event-prompt code is changed in this PR. The recovered phone runtime is for the FTW spare-phone messaging / voice-note loop, not a replacement for BeachBoard.
+
+## Runtime glue boundary
+
+The recovered `Node::settle()` is currently a private `fn settle(&mut self) -> ()` method that directly coordinates the legacy `LoraPort`, `Mesh`, and `App`. It does **not** yet consume `PrudenceEngine` actions. The pure-engine / side-effecting-node split is an integration target, not an existing property of this recovered loop. The active `PrudenceEngine::record_local_action` currently mutates engine state and returns `RecordedAction`; it does not yet expose a `Vec<GlueAction>`. Do not add radio or filesystem dependencies to the engine to paper over this API gap.
+
+A safe follow-on is to define typed, serializable `GlueAction` values and a deterministic transition API, then have a node coordinator execute transmit and atomic snapshot actions. The Prudence snapshot implementation exists in the active workspace, but it is filesystem-backed and must only be called from the coordinator/host boundary. SOS, voice content, fragments, and ordinary Board activity remain excluded from PoP point awards.
 
 ## Verification plan
 
