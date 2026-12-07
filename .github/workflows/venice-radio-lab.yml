@@ -40,6 +40,9 @@ jobs:
           sudo apt-get update
           echo 'icecast2 icecast2/icecast-setup boolean false' | sudo debconf-set-selections
           sudo apt-get install -y icecast2 ffmpeg curl
+          sudo systemctl stop icecast2 2>/dev/null || true
+          sudo systemctl disable icecast2 2>/dev/null || true
+          sudo pkill -x icecast2 2>/dev/null || true
           icecast2 -v
           ffmpeg -version | head -n 1
 
@@ -107,15 +110,16 @@ jobs:
             wait "$FFMPEG_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
-          for attempt in $(seq 1 25); do
-            if curl --silent --show-error --max-time 4 \
-              -D /tmp/venice-stream.headers \
-              -o /tmp/venice-stream.sample \
-              http://127.0.0.1:8088/live.mp3; then
-              break
-            fi
-            sleep 1
-          done
+          sleep 3
+          set +e
+          curl --silent --show-error --max-time 4 \
+            -D /tmp/venice-stream.headers \
+            -o /tmp/venice-stream.sample \
+            http://127.0.0.1:8088/live.mp3
+          CURL_STATUS=$?
+          set -e
+          # A live stream is intentionally open-ended; curl should stop at its time limit.
+          test "$CURL_STATUS" -eq 28
           grep -Eiq '^Content-Type: audio/mpeg' /tmp/venice-stream.headers
           test -s /tmp/venice-stream.sample
           file /tmp/venice-stream.sample
