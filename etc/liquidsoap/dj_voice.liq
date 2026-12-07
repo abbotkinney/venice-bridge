@@ -30,3 +30,5 @@ def venice_dj_voice_program(music) =
   # Re-evaluate only at track boundaries. Queued speech cannot preempt music.
   fallback(track_sensitive=true, [dj_voice_queue, music])
 end
+
+# CI note: exercise this source normalization with the pinned Ubuntu Liquidsoap package.
