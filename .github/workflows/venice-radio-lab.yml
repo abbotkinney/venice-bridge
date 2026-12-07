@@ -41,6 +41,13 @@ jobs:
           test "${#CHECKED_OUT_SHA}" -eq 64
           test "$CHECKED_OUT_SHA" = "$GITHUB_SHA"
 
+      - name: Test offline DJ voice worker and local-only model policy
+        run: |
+          set -euxo pipefail
+          python3 --version
+          python3 -m compileall -q services/dj_voice tests
+          python3 -m unittest tests.test_dj_voice_worker -v
+
       - name: Install Rust toolchain and run workspace security/persistence tests
         uses: dtolnay/rust-toolchain@stable
 
