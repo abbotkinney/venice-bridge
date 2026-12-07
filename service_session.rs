@@ -83,4 +83,20 @@ impl ResponderPending{
  #[test]fn rejects_wrong_responder(){let(a,b,_)=fixture();let(_,h)=initiate(&a,id(&a));assert_eq!(respond(&b,&MembershipRegistry::default(),&h).err(),Some(SessionError::UnexpectedPeer));}
  #[test]fn rejects_tampered_reply(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(_,mut r)=respond(&b,&m,&h).unwrap();r.ephemeral_public[0]^=1;assert_eq!(p.finish(&a,&m,&r).err(),Some(SessionError::InvalidSignature));}
  #[test]fn rejects_finish_from_wrong_identity(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(q,r)=respond(&b,&m,&h).unwrap();let(_,mut f)=p.finish(&a,&m,&r).unwrap();f.initiator=id(&b);assert_eq!(q.complete(&m,&f).err(),Some(SessionError::InvalidState));}
+ #[test]
+ fn rejects_hello_signature_created_under_wrong_domain(){
+  let(a,b,m)=fixture();
+  let(_,mut h)=initiate(&a,id(&b));
+  let mut wrong_domain_bytes=hello_bytes(&h.initiator,&h.expected_responder,&h.ephemeral_public,&h.nonce);
+  wrong_domain_bytes[0]^=1;
+  h.signature=a.sign(&wrong_domain_bytes).to_bytes();
+  assert_eq!(respond(&b,&m,&h).err(),Some(SessionError::InvalidSignature));
+ }
+ #[test]
+ fn duplicate_handshake_hello_is_rejected(){
+  let(a,b,m)=fixture();
+  let(_,h)=initiate(&a,id(&b));
+  assert!(respond(&b,&m,&h).is_ok());
+  assert!(respond(&b,&m,&h).is_err(),"a duplicate SessionHello must not be accepted twice");
+ }
 }
