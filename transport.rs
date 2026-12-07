@@ -52,6 +52,11 @@ impl std::error::Error for TransportError {}
 /// A successful send means accepted by the local transport, not durable
 /// delivery. recv_frame is non-blocking and returns None when no frame is ready.
 pub trait Transport {
+    /// Stable adapter metadata. The default keeps existing implementations source-compatible.
+    fn descriptor(&self) -> crate::adapter::AdapterDescriptor {
+        crate::adapter::AdapterDescriptor::legacy(self.kind(), self.max_frame_len())
+    }
+
     fn kind(&self) -> TransportKind;
     fn max_frame_len(&self) -> usize;
     fn send_frame(&mut self, peer: PeerId, frame: &[u8]) -> Result<(), TransportError>;
