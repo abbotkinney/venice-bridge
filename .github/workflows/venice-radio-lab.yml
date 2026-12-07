@@ -1,0 +1,137 @@
+name: Venice Radio lab — real Caddy + Icecast
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - venice-radio-lab-test
+    paths:
+      - ".github/workflows/venice-radio-lab.yml"
+      - "deploy/caddy/**"
+      - "icecast.xml"
+      - "web/radio/**"
+
+permissions:
+  contents: read
+
+jobs:
+  real-radio-stack:
+    name: Install and exercise real radio services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out isolated test branch
+        uses: actions/checkout@v4
+
+      - name: Record runner details
+        run: |
+          set -eu
+          cat /etc/os-release
+          uname -a
+          printf '\nDisk space:\n'
+          df -h /
+
+      - name: Install real Icecast and audio test tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -eux
+          sudo add-apt-repository universe -y
+          sudo apt-get update
+          echo 'icecast2 icecast2/icecast-setup boolean false' | sudo debconf-set-selections
+          sudo apt-get install -y icecast2 ffmpeg curl
+          icecast2 -v
+          ffmpeg -version | head -n 1
+
+      - name: Configure and start isolated Icecast
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_PASSWORD="$(openssl rand -hex 24)"
+          RELAY_PASSWORD="$(openssl rand -hex 24)"
+          ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          mkdir -p /tmp/icecast/log
+          sed             -e "s/venice-src-secret/${SOURCE_PASSWORD}/"             -e "s/venice-relay-secret/${RELAY_PASSWORD}/"             -e "s/venice-admin-secret/${ADMIN_PASSWORD}/"             -e 's#<logdir>/var/log/icecast2</logdir>#<logdir>/tmp/icecast/log</logdir>#'             icecast.xml > /tmp/icecast.xml
+          icecast2 -c /tmp/icecast.xml -b
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8000/ >/dev/null
+          echo "ICECAST_SOURCE_PASSWORD=${SOURCE_PASSWORD}" >> "$GITHUB_ENV"
+          echo "Icecast is listening on loopback port 8000."
+
+      - name: Validate and start real Caddy binary in official container
+        run: |
+          set -eux
+          docker pull caddy:2-alpine
+          docker run --rm \
+            -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/web/radio:/srv:ro" \
+            caddy:2-alpine \
+            validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker run -d --name venice-radio-caddy --network host \
+            -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/web/radio:/srv:ro" \
+            caddy:2-alpine
+          docker exec venice-radio-caddy caddy version
+
+      - name: Verify health and static frontend through Caddy
+        run: |
+          set -eux
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8088/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(curl --fail --silent http://127.0.0.1:8088/healthz)" = "ok"
+          curl --fail --silent http://127.0.0.1:8088/ | grep -Fq 'Venice Tag Radio'
+          curl --fail --silent http://127.0.0.1:8088/ | grep -Fq 'src="/live.mp3"'
+          echo "Caddy health route and radio page passed."
+
+      - name: Generate real MP3 and verify Icecast stream through Caddy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ffmpeg -hide_banner -loglevel error -re \
+            -f lavfi -i "sine=frequency=880:sample_rate=44100:duration=25" \
+            -codec:a libmp3lame -b:a 96k -f mp3 \
+            "icecast://source:${ICECAST_SOURCE_PASSWORD}@127.0.0.1:8000/live.mp3" \
+            >/tmp/venice-ffmpeg.log 2>&1 &
+          FFMPEG_PID=$!
+          cleanup() {
+            kill "$FFMPEG_PID" 2>/dev/null || true
+            wait "$FFMPEG_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 25); do
+            if curl --silent --show-error --max-time 4 \
+              -D /tmp/venice-stream.headers \
+              -o /tmp/venice-stream.sample \
+              http://127.0.0.1:8088/live.mp3; then
+              break
+            fi
+            sleep 1
+          done
+          grep -Eiq '^Content-Type: audio/mpeg' /tmp/venice-stream.headers
+          test -s /tmp/venice-stream.sample
+          file /tmp/venice-stream.sample
+          echo "Real MP3 bytes received through Caddy -> Icecast."
+
+      - name: Report versions and service logs
+        if: always()
+        run: |
+          echo '## Venice Radio lab results' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Temporary GitHub-hosted Ubuntu 24.04 runner; no deployment or repository merge.' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Installed versions' >> "$GITHUB_STEP_SUMMARY"
+          (icecast2 -v 2>&1 || true) | head -n 3 >> "$GITHUB_STEP_SUMMARY"
+          (docker exec venice-radio-caddy caddy version 2>&1 || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### Icecast logs' >> "$GITHUB_STEP_SUMMARY"
+          (sudo tail -n 80 /tmp/icecast/log/error.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### Caddy logs' >> "$GITHUB_STEP_SUMMARY"
+          (docker logs venice-radio-caddy 2>&1 || true) | tail -n 80 >> "$GITHUB_STEP_SUMMARY"
+          docker rm -f venice-radio-caddy 2>/dev/null || true
+          sudo pkill -x icecast2 2>/dev/null || true
