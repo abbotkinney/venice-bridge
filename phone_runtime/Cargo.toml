@@ -6,10 +6,13 @@ license = "MIT"
 description = "Recovered FTW spare-phone mesh, messaging, voice-note and LoRa runtime"
 
 [lib]
-crate-type = ["rlib"]
+crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 lora_link = { path = "../lora_link" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
 
 [features]
 default = []
@@ -18,5 +21,3 @@ codec2 = ["dep:codec2"]
 [dependencies.codec2]
 version = "0.3"
 optional = true
-
-[workspace]
