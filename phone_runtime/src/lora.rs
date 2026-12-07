@@ -522,8 +522,12 @@ mod tests {
     use lora_link::beacon::{Beacon, Flags, Kind};
     use lora_link::wire::{self, TxPacket};
 
+    fn setup_sf(sf: u8) -> Setup {
+        Setup { radio: RadioKind::Meshtastic, region: Region::Eu868, sf, bw_hz: 125_000 }
+    }
+
     fn setup() -> Setup {
-        Setup { radio: RadioKind::Meshtastic, region: Region::Eu868, sf: 9, bw_hz: 125_000 }
+        setup_sf(9)
     }
 
     fn config_complete() -> Vec<u8> {
@@ -549,15 +553,19 @@ mod tests {
         fr
     }
 
-    fn ready() -> LoraPort {
+    fn ready_sf(sf: u8) -> LoraPort {
         let mut p = LoraPort::default();
-        assert!(p.start(&setup(), 0));
+        assert!(p.start(&setup_sf(sf), 0));
         p.connected();
         p.mtu_set();
         p.from_radio(&config_complete());
         assert_eq!(p.ready_changed(), Some(true));
         while p.pop_action().is_some() {}
         p
+    }
+
+    fn ready() -> LoraPort {
+        ready_sf(9)
     }
 
     fn written(p: &mut LoraPort) -> Vec<Vec<u8>> {
@@ -634,6 +642,18 @@ mod tests {
         p.outbound(&build(crate::mesh::T_INV, 0, 1, 9, 0, &[0u8; 14]), 1000);
         p.outbound(&build(T_SOS, 0, TTL, 10, 0, &[b'x'; 120]), 1000); // too long even for SOS
         assert!(p.sent_log.is_empty());
+    }
+
+    #[test]
+    fn voice_notes_are_not_forwarded_to_sf7_or_sf8_lora() {
+        // The legacy VNOTE path is store-and-forward over the phone mesh, not a LoRa packet.
+        // Keep it blocked at both constrained spreading factors until a fragment protocol exists.
+        for sf in [7, 8] {
+            let mut p = ready_sf(sf);
+            let note = build(crate::mesh::T_VNOTE, 0, TTL, 0x1234, 9, &[0x55; 80]);
+            p.outbound(&note, 1000);
+            assert!(p.sent_log.is_empty(), "VNOTE leaked onto SF{sf}");
+        }
     }
 
     #[test]
