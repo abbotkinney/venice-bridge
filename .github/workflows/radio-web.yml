@@ -26,7 +26,7 @@ jobs:
             -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             -v "$PWD/web/radio:/srv:ro" \
             caddy:2-alpine \
-            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+            validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Verify stream route and player mount
         run: |
           grep -Fq 'reverse_proxy 127.0.0.1:8000' deploy/caddy/Caddyfile
