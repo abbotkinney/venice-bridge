@@ -110,7 +110,7 @@ impl ResponderPending{
  #[test]fn rejects_unknown_initiator(){let(a,b,_)=fixture();let(_,h)=initiate(&a,id(&b));assert_eq!(respond(&b,&MembershipRegistry::default(),&mut HandshakeReplayGuard::default(),1,&h).err(),Some(SessionError::NotEnrolled));}
  #[test]fn rejects_wrong_responder(){let(a,b,_)=fixture();let(_,h)=initiate(&a,id(&a));assert_eq!(respond(&b,&MembershipRegistry::default(),&mut HandshakeReplayGuard::default(),1,&h).err(),Some(SessionError::UnexpectedPeer));}
  #[test]fn rejects_tampered_reply(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(_,mut r)=respond(&b,&m,&mut HandshakeReplayGuard::default(),1,&h).unwrap();r.ephemeral_public[0]^=1;assert_eq!(p.finish(&a,&m,&r).err(),Some(SessionError::InvalidSignature));}
- #[test]fn rejects_finish_from_wrong_identity(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(q,r)=respond(&b,&m,&h).unwrap();let(_,mut f)=p.finish(&a,&m,&r).unwrap();f.initiator=id(&b);assert_eq!(q.complete(&m,&f).err(),Some(SessionError::InvalidState));}
+ #[test]fn rejects_finish_from_wrong_identity(){let(a,b,m)=fixture();let(p,h)=initiate(&a,id(&b));let(q,r)=respond(&b,&m,&mut HandshakeReplayGuard::default(),1,&h).unwrap();let(_,mut f)=p.finish(&a,&m,&r).unwrap();f.initiator=id(&b);assert_eq!(q.complete(&m,&f).err(),Some(SessionError::InvalidState));}
  #[test]
  fn rejects_hello_signature_created_under_wrong_domain(){
   let(a,b,m)=fixture();
