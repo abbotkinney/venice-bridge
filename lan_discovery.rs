@@ -143,7 +143,7 @@ fn encode_signed(
         .validate(&derived)
         .map_err(|_| LanDiscoveryError::InvalidAdvertisement)?;
     let mut packet = signing_bytes(advertisement, &public_key);
-    let signature = signing_key.sign(&packet[SIGNATURE_DOMAIN.len()..]).to_bytes();
+    let signature = signing_key.sign(&packet).to_bytes();
     packet.extend_from_slice(&signature);
     if packet.len() > MAX_DATAGRAM_BYTES {
         return Err(LanDiscoveryError::InvalidAdvertisement);
@@ -190,7 +190,7 @@ fn decode_signed(
     let verifying_key = VerifyingKey::from_bytes(&public_key).map_err(|_| LanDiscoveryError::InvalidPublicKey)?;
     let signature = Signature::from_bytes(&signature_bytes);
     verifying_key
-        .verify(&body[..endpoint_end + 16], &signature)
+        .verify(&packet[..packet.len() - 64], &signature)
         .map_err(|_| LanDiscoveryError::InvalidSignature)?;
     let advertisement = ServiceAdvertisement {
         version: 1,
