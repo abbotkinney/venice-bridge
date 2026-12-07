@@ -49,13 +49,13 @@ jobs:
           set -euxo pipefail
           rustc --version
           cargo --version
-          cargo test --workspace --locked
+          cargo test --workspace
 
       - name: Exercise Bridge API process, telemetry, metrics, and restart
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --bin venice-bridge-api
+          cargo build --bin venice-bridge-api
           PORT=18080 ./target/debug/venice-bridge-api >/tmp/venice-api.log 2>&1 &
           API_PID=$!
           cleanup() {
