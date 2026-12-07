@@ -266,20 +266,22 @@ jobs:
           /tmp/piper-venv/bin/piper --version || true
 
           # Real source tracks carry artist/title metadata, not fabricated worker events.
-          mkdir -p /run/venice-radio /srv/venice-tag/media /srv/venice-tag/dj-voice/ready
-          chmod 0770 /run/venice-radio
+          RADIO_RUNTIME="$RUNNER_TEMP/venice-radio"
+          RADIO_DATA="$RUNNER_TEMP/venice-tag"
+          mkdir -p "$RADIO_RUNTIME" "$RADIO_DATA/media" "$RADIO_DATA/dj-voice/ready"
+          chmod 0770 "$RADIO_RUNTIME"
           ffmpeg -hide_banner -loglevel error -f lavfi \
             -i "sine=frequency=220:sample_rate=44100:duration=12" \
             -metadata artist="Venice Lab Artist" -metadata title="First Test Track" \
-            -codec:a libmp3lame -b:a 128k /srv/venice-tag/media/01-first.mp3
+            -codec:a libmp3lame -b:a 128k $RUNNER_TEMP/venice-tag/media/01-first.mp3
           ffmpeg -hide_banner -loglevel error -f lavfi \
             -i "sine=frequency=220:sample_rate=44100:duration=12" \
             -metadata artist="Venice Lab Artist" -metadata title="Second Test Track" \
-            -codec:a libmp3lame -b:a 128k /srv/venice-tag/media/02-second.mp3
+            -codec:a libmp3lame -b:a 128k $RUNNER_TEMP/venice-tag/media/02-second.mp3
 
-          export DJ_VOICE_SOCKET=/run/venice-radio/dj-request.sock
-          export DJ_VOICE_LIQUIDSOAP_SOCKET=/run/venice-radio/liquidsoap.sock
-          export DJ_VOICE_READY_DIR=/srv/venice-tag/dj-voice/ready
+          export DJ_VOICE_SOCKET=$RUNNER_TEMP/venice-radio/dj-request.sock
+          export DJ_VOICE_LIQUIDSOAP_SOCKET=$RUNNER_TEMP/venice-radio/liquidsoap.sock
+          export DJ_VOICE_READY_DIR=$RUNNER_TEMP/venice-tag/dj-voice/ready
           export DJ_VOICE_PIPER_BIN=/tmp/piper-venv/bin/piper
           export DJ_VOICE_PIPER_MODEL=/tmp/venice-model/en_US-lessac-medium.onnx
           export DJ_VOICE_PIPER_TIMEOUT=45
@@ -290,11 +292,14 @@ jobs:
           DJ_PID=$!
           echo "$DJ_PID" >/tmp/venice-dj-worker.pid
 
+          sed \
+            -e "s|/run/venice-radio|$RADIO_RUNTIME|g" \
+            etc/liquidsoap/dj_voice.liq > /tmp/venice-dj-voice-test.liq
           cat >/tmp/venice-dj-integration.liq <<'LIQ'
           settings.log.stdout := true
           settings.log.level := 4
-          %include "etc/liquidsoap/dj_voice.liq"
-          music = playlist(mode="randomize", reload_mode="watch", "/srv/venice-tag/media/")
+          %include "/tmp/venice-dj-voice-test.liq"
+          music = playlist(mode="randomize", reload_mode="watch", "$RUNNER_TEMP/venice-tag/media/")
           radio = venice_dj_voice_program(music)
           output.icecast(
             %mp3(bitrate=128, samplerate=44100, stereo=true),
@@ -312,13 +317,8 @@ jobs:
           LS_PID=$!
           echo "$LS_PID" >/tmp/venice-liquidsoap.pid
 
-          cleanup() {
-            kill "$LS_PID" "$DJ_PID" 2>/dev/null || true
-            wait "$LS_PID" 2>/dev/null || true
-            wait "$DJ_PID" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-
+          # Keep these processes alive for the following Chromium-through-Caddy step.
+          # GitHub's job-level cleanup destroys this temporary runner after the workflow.
           for attempt in $(seq 1 60); do
             if grep -q 'Queued offline DJ link:' /tmp/venice-dj-worker.log; then break; fi
             if ! kill -0 "$LS_PID" 2>/dev/null; then
@@ -332,12 +332,12 @@ jobs:
             sleep 1
           done
           grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log
-          ls -lh /srv/venice-tag/dj-voice/ready/dj_*.wav
+          ls -lh $RUNNER_TEMP/venice-tag/dj-voice/ready/dj_*.wav
           python3 - <<'PY'
-          import glob, sys
+          import glob, os, sys
           sys.path.insert(0, "services/dj_voice")
           from dj_voice_worker import validate_wav
-          files = glob.glob("/srv/venice-tag/dj-voice/ready/dj_*.wav")
+          files = glob.glob("$RUNNER_TEMP/venice-tag/dj-voice/ready/dj_*.wav")
           assert files, "Piper did not create a final WAV clip"
           for path in files:
               duration = validate_wav(path)
