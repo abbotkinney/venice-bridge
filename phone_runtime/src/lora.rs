@@ -400,7 +400,8 @@ impl LoraPort {
                 }
                 Packet::Ack { .. } => None, // an SOS acknowledgement from a responder: not handled yet
             },
-            2 => {
+            3 => {
+                // Only the isolated FTW runtime v3 frame registry is accepted here.
                 let q = parse(p)?;
                 matches!(q.ftype, T_MSG | T_ACK | T_SOS | T_SOSB).then(|| p.to_vec())
             }
