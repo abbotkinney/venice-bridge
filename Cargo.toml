@@ -27,14 +27,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 
 [workspace]
 resolver = "2"
-members = [
-    ".",
-    "lora_link",
-]
-default-members = [
-    ".",
-    "lora_link",
-]
+members = [".", "lora_link", "phone_runtime"]
+default-members = [".", "lora_link", "phone_runtime"]
 
 [profile.release]
 opt-level = "z"
