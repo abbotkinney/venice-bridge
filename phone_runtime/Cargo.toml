@@ -1,0 +1,22 @@
+[package]
+name = "venice-phone-runtime"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Recovered FTW spare-phone mesh, messaging, voice-note and LoRa runtime"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+lora_link = { path = "../lora_link" }
+
+[features]
+default = []
+codec2 = ["dep:codec2"]
+
+[dependencies.codec2]
+version = "0.3"
+optional = true
+
+[workspace]
