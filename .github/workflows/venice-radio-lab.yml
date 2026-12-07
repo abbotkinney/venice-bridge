@@ -10,6 +10,9 @@ on:
       - "deploy/caddy/**"
       - "icecast.xml"
       - "web/radio/**"
+      - "services/dj_voice/**"
+      - "etc/liquidsoap/**"
+      - "tests/test_dj_voice_worker.py"
 
 permissions:
   contents: read
