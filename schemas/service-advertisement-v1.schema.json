@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://venice.local/schemas/service-advertisement-v1.json",
+  "title": "Venice Bridge Service Advertisement v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "node_id", "service", "endpoint", "sequence", "lease_ms"],
+  "properties": {
+    "version": { "const": 1 },
+    "node_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "service": { "enum": ["radio_player", "radio_stream", "bridge_api", "venice_voice_signal"] },
+    "endpoint": { "type": "string", "minLength": 8, "maxLength": 256, "pattern": "^https?://" },
+    "sequence": { "type": "integer", "minimum": 0 },
+    "lease_ms": { "type": "integer", "minimum": 1, "maximum": 300000 }
+  }
+}
