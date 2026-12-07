@@ -1,0 +1,515 @@
+name: Venice Radio lab — real Caddy + Icecast
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - venice-radio-lab-test
+    paths:
+      - ".github/workflows/venice-radio-lab.yml"
+      - "deploy/caddy/**"
+      - "icecast.xml"
+      - "web/radio/**"
+      - "services/dj_voice/**"
+      - "etc/liquidsoap/**"
+      - "tests/test_dj_voice_worker.py"
+
+permissions:
+  contents: read
+
+jobs:
+  real-radio-stack:
+    name: Install and exercise real radio services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: SHA-256-aware checkout of isolated test branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euxo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin \
+            "refs/heads/${GITHUB_REF_NAME}:refs/remotes/origin/${GITHUB_REF_NAME}"
+          git checkout --detach "$GITHUB_SHA"
+          OBJECT_FORMAT="$(git rev-parse --show-object-format)"
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+          printf 'Git object format: %s\n' "$OBJECT_FORMAT"
+          printf 'Checked out commit: %s\n' "$CHECKED_OUT_SHA"
+          test "$OBJECT_FORMAT" = "sha256"
+          test "${#CHECKED_OUT_SHA}" -eq 64
+          test "$CHECKED_OUT_SHA" = "$GITHUB_SHA"
+
+      - name: Test offline DJ voice worker and local-only model policy
+        run: |
+          set -euxo pipefail
+          python3 --version
+          python3 -m compileall -q services/dj_voice tests
+          python3 -m unittest tests.test_dj_voice_worker -v
+
+      - name: Install Rust toolchain and run workspace security/persistence tests
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Compile and test Venice Bridge Rust workspace
+        run: |
+          set -euxo pipefail
+          rustc --version
+          cargo --version
+          cargo test --workspace
+
+      - name: Exercise Bridge API process, telemetry, metrics, and restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --bin venice-bridge-api
+          PORT=18080 ./target/debug/venice-bridge-api >/tmp/venice-api.log 2>&1 &
+          API_PID=$!
+          cleanup() {
+            kill "$API_PID" 2>/dev/null || true
+            wait "$API_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:18080/health >/tmp/venice-api-health.json; then break; fi
+            sleep 1
+          done
+          grep -Fq '"status":"ok"' /tmp/venice-api-health.json
+          curl --silent --fail http://127.0.0.1:18080/api/telemetry >/tmp/venice-api-telemetry.json
+          grep -Fq '"http_requests":2' /tmp/venice-api-telemetry.json
+          curl --silent --fail http://127.0.0.1:18080/metrics | grep -Fq 'venice_http_requests_total 3'
+          kill "$API_PID"
+          wait "$API_PID" || true
+          trap - EXIT
+          PORT=18080 ./target/debug/venice-bridge-api >/tmp/venice-api-restarted.log 2>&1 &
+          API_PID=$!
+          trap cleanup EXIT
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:18080/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:18080/health | grep -Fq '"status":"ok"'
+          echo "Bridge API health, telemetry, Prometheus metrics, and clean process restart passed."
+
+      - name: Record runner details
+        run: |
+          set -eu
+          cat /etc/os-release
+          uname -a
+          df -h /
+
+      - name: Install real Icecast and audio test tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -eux
+          sudo add-apt-repository universe -y
+          sudo apt-get update
+          echo 'icecast2 icecast2/icecast-setup boolean false' | sudo debconf-set-selections
+          sudo apt-get install -y icecast2 ffmpeg curl liquidsoap socat python3-numpy
+          sudo systemctl stop icecast2 2>/dev/null || true
+          sudo systemctl disable icecast2 2>/dev/null || true
+          sudo pkill -x icecast2 2>/dev/null || true
+          icecast2 -v
+          ffmpeg -version | head -n 1
+          id icecast2
+          dpkg -L icecast2 | grep -E '/(web|admin)$' || true
+
+      - name: Install actual Piper executable and local voice model
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 -m venv /tmp/piper-venv
+          /tmp/piper-venv/bin/pip install --upgrade pip
+          /tmp/piper-venv/bin/pip install piper-tts
+          mkdir -p /tmp/venice-model
+          curl --fail --location --retry 3 \
+            https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx \
+            -o /tmp/venice-model/en_US-lessac-medium.onnx
+          curl --fail --location --retry 3 \
+            https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json \
+            -o /tmp/venice-model/en_US-lessac-medium.onnx.json
+          /tmp/piper-venv/bin/piper --help | head -n 25
+          liquidsoap --version
+          socat -V | head -n 2
+          test -s /tmp/venice-model/en_US-lessac-medium.onnx
+          test -s /tmp/venice-model/en_US-lessac-medium.onnx.json
+
+      - name: Configure and diagnose isolated Icecast
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_PASSWORD="$(openssl rand -hex 24)"
+          ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SOURCE_PASSWORD"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          mkdir -p /tmp/icecast/log
+          WEBROOT="$(dpkg -L icecast2 | grep '/web$' | head -n 1)"
+          ADMINROOT="$(dpkg -L icecast2 | grep '/admin$' | head -n 1)"
+          test -n "$WEBROOT"
+          test -n "$ADMINROOT"
+          cat > /tmp/icecast.xml <<EOF
+          <icecast>
+            <limits>
+              <clients>100</clients>
+              <sources>2</sources>
+              <queue-size>65536</queue-size>
+              <client-timeout>30</client-timeout>
+              <header-timeout>15</header-timeout>
+              <source-timeout>10</source-timeout>
+              <burst-size>16384</burst-size>
+            </limits>
+            <authentication>
+              <source-password>${SOURCE_PASSWORD}</source-password>
+              <relay-password>$(openssl rand -hex 24)</relay-password>
+              <admin-user>admin</admin-user>
+              <admin-password>${ADMIN_PASSWORD}</admin-password>
+            </authentication>
+            <hostname>127.0.0.1</hostname>
+            <listen-socket>
+              <port>8000</port>
+              <bind-address>127.0.0.1</bind-address>
+            </listen-socket>
+            <mount>
+              <mount-name>/live.mp3</mount-name>
+              <public>0</public>
+            </mount>
+            <paths>
+              <basedir>/tmp/icecast</basedir>
+              <logdir>/tmp/icecast/log</logdir>
+              <pidfile>/tmp/icecast/icecast.pid</pidfile>
+              <webroot>${WEBROOT}</webroot>
+              <adminroot>${ADMINROOT}</adminroot>
+            </paths>
+            <logging>
+              <accesslog>access.log</accesslog>
+              <errorlog>error.log</errorlog>
+              <loglevel>4</loglevel>
+            </logging>
+            <security>
+              <chroot>0</chroot>
+            </security>
+          </icecast>
+          EOF
+          echo "::group::Generated Icecast configuration (passwords redacted)"
+          sed -E 's#(<(source-password|relay-password|admin-password)>).*?(</\2>)#\1[REDACTED]\3#' /tmp/icecast.xml
+          echo "::endgroup::"
+          icecast2 -c /tmp/icecast.xml >/tmp/icecast/stdout.log 2>&1 &
+          ICECAST_PID=$!
+          echo "$ICECAST_PID" > /tmp/icecast/launcher.pid
+          READY=0
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$ICECAST_PID" 2>/dev/null; then
+              echo "Icecast process exited during startup."
+              break
+            fi
+            if ss -ltn | grep -q '127.0.0.1:8000'; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          echo "Icecast PID: $ICECAST_PID"
+          echo "Listening socket check: $READY"
+          echo "Process status:"
+          ps -fp "$ICECAST_PID" || true
+          echo "Socket status:"
+          ss -ltnp | grep ':8000' || true
+          echo "Icecast stdout:"
+          cat /tmp/icecast/stdout.log || true
+          echo "Icecast error log:"
+          cat /tmp/icecast/log/error.log 2>/dev/null || true
+          test "$READY" -eq 1
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/icecast/root-response --write-out '%{http_code}' http://127.0.0.1:8000/ || true)"
+          echo "Icecast root HTTP status: $HTTP_CODE"
+          test "$HTTP_CODE" != "000"
+          echo "ICECAST_SOURCE_PASSWORD=$SOURCE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ICECAST_ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          echo "Icecast process and listening socket are healthy."
+
+      - name: Validate and start real Caddy binary in official container
+        run: |
+          set -eux
+          docker pull caddy:2-alpine
+          docker run --rm --entrypoint caddy \
+            -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/web/radio:/srv:ro" \
+            caddy:2-alpine \
+            validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker run -d --name venice-radio-caddy --network host \
+            --entrypoint caddy \
+            -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/web/radio:/srv:ro" \
+            caddy:2-alpine \
+            run --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker exec venice-radio-caddy caddy version
+
+      - name: Verify health and static frontend through Caddy
+        run: |
+          set -eux
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8088/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(curl --fail --silent http://127.0.0.1:8088/healthz)" = "ok"
+          curl --fail --silent http://127.0.0.1:8088/ | grep -Fq 'Venice Tag Radio'
+          curl --fail --silent http://127.0.0.1:8088/ | grep -Fq 'src="/live.mp3"'
+          echo "Caddy health route and radio page passed."
+
+      - name: Run real offline Piper to Liquidsoap to Icecast pipeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          liquidsoap --version
+          /tmp/piper-venv/bin/piper --version || true
+
+          # Real source tracks carry artist/title metadata, not fabricated worker events.
+          RADIO_RUNTIME="$RUNNER_TEMP/venice-radio"
+          RADIO_DATA="$RUNNER_TEMP/venice-tag"
+          mkdir -p "$RADIO_RUNTIME" "$RADIO_DATA/media" "$RADIO_DATA/dj-voice/ready"
+          chmod 0770 "$RADIO_RUNTIME"
+          ffmpeg -hide_banner -loglevel error -f lavfi \
+            -i "sine=frequency=220:sample_rate=44100:duration=12" \
+            -metadata artist="Venice Lab Artist" -metadata title="First Test Track" \
+            -codec:a libmp3lame -b:a 128k $RUNNER_TEMP/venice-tag/media/01-first.mp3
+          ffmpeg -hide_banner -loglevel error -f lavfi \
+            -i "sine=frequency=220:sample_rate=44100:duration=12" \
+            -metadata artist="Venice Lab Artist" -metadata title="Second Test Track" \
+            -codec:a libmp3lame -b:a 128k $RUNNER_TEMP/venice-tag/media/02-second.mp3
+
+          export DJ_VOICE_SOCKET=$RUNNER_TEMP/venice-radio/dj-request.sock
+          export DJ_VOICE_LIQUIDSOAP_SOCKET=$RUNNER_TEMP/venice-radio/liquidsoap.sock
+          export DJ_VOICE_READY_DIR=$RUNNER_TEMP/venice-tag/dj-voice/ready
+          export DJ_VOICE_PIPER_BIN=/tmp/piper-venv/bin/piper
+          export DJ_VOICE_PIPER_MODEL=/tmp/venice-model/en_US-lessac-medium.onnx
+          export DJ_VOICE_PIPER_TIMEOUT=45
+          export DJ_VOICE_MAX_SECONDS=20
+          export DJ_VOICE_MAX_PENDING=1
+          export DJ_VOICE_OLLAMA_MODEL=
+          {
+            echo "DJ_VOICE_SOCKET=$DJ_VOICE_SOCKET"
+            echo "DJ_VOICE_LIQUIDSOAP_SOCKET=$DJ_VOICE_LIQUIDSOAP_SOCKET"
+            echo "DJ_VOICE_READY_DIR=$DJ_VOICE_READY_DIR"
+          } >> "$GITHUB_ENV"
+          python3 services/dj_voice/dj_voice_worker.py >/tmp/venice-dj-worker.log 2>&1 &
+          DJ_PID=$!
+          echo "$DJ_PID" >/tmp/venice-dj-worker.pid
+
+          sed \
+            -e "s|/run/venice-radio|$RADIO_RUNTIME|g" \
+            etc/liquidsoap/dj_voice.liq > /tmp/venice-dj-voice-test.liq
+          cat >/tmp/venice-dj-integration.liq <<LIQ
+          settings.log.stdout := true
+          settings.log.level := 4
+          %include "/tmp/venice-dj-voice-test.liq"
+          music = playlist(mode="randomize", reload_mode="watch", "$RADIO_DATA/media/")
+          radio = venice_dj_voice_program(music)
+          output.icecast(
+            %mp3(bitrate=128, samplerate=44100, stereo=true),
+            host="127.0.0.1",
+            port=8000,
+            password=environment.get(default="", "ICECAST_SOURCE_PASSWORD"),
+            mount="/live.mp3",
+            name="Venice Tag Radio Offline DJ Integration Test",
+            radio
+          )
+          LIQ
+          liquidsoap --check /tmp/venice-dj-integration.liq
+          ICECAST_SOURCE_PASSWORD="$ICECAST_SOURCE_PASSWORD" \
+            liquidsoap /tmp/venice-dj-integration.liq >/tmp/venice-liquidsoap.log 2>&1 &
+          LS_PID=$!
+          echo "$LS_PID" >/tmp/venice-liquidsoap.pid
+
+          # Keep these processes alive for the following Chromium-through-Caddy step.
+          # GitHub's job-level cleanup destroys this temporary runner after the workflow.
+          for attempt in $(seq 1 60); do
+            if grep -q 'Queued offline DJ link:' /tmp/venice-dj-worker.log; then break; fi
+            if ! kill -0 "$LS_PID" 2>/dev/null; then
+              cat /tmp/venice-liquidsoap.log
+              exit 1
+            fi
+            if ! kill -0 "$DJ_PID" 2>/dev/null; then
+              cat /tmp/venice-dj-worker.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if ! grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log; then
+            echo "DJ worker did not enqueue an offline voice clip before timeout."
+            echo "----- DJ worker log -----"
+            cat /tmp/venice-dj-worker.log || true
+            echo "----- Liquidsoap log -----"
+            cat /tmp/venice-liquidsoap.log || true
+            echo "----- Runtime sockets -----"
+            ls -la "$RADIO_RUNTIME" || true
+            exit 1
+          fi
+          ls -lh $RUNNER_TEMP/venice-tag/dj-voice/ready/dj_*.wav
+          python3 - <<'PY'
+          import glob, os, sys
+          sys.path.insert(0, "services/dj_voice")
+          from dj_voice_worker import validate_wav
+          files = glob.glob(os.path.join(os.environ["DJ_VOICE_READY_DIR"], "dj_*.wav"))
+          assert files, "Piper did not create a final WAV clip"
+          for path in files:
+              duration = validate_wav(path)
+              print(f"Validated Piper WAV: {path} ({duration:.2f}s)")
+          PY
+          echo "Piper synthesized a valid voice clip and the worker queued it in real Liquidsoap."
+
+          # Capture the live Icecast output long enough for a track boundary and queued speech.
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8000/live.mp3 -o /dev/null --max-time 1; then break; fi
+            sleep 1
+          done
+          timeout 42 ffmpeg -hide_banner -loglevel error \
+            -i http://127.0.0.1:8000/live.mp3 -t 35 -ac 1 -ar 16000 \
+            -f wav /tmp/venice-live-capture.wav
+          test -s /tmp/venice-live-capture.wav
+
+          # The music bed is a 220 Hz pure tone. Speech adds broadband voice energy.
+          python3 - <<'PY'
+          import wave, numpy as np
+          path = "/tmp/venice-live-capture.wav"
+          with wave.open(path, "rb") as w:
+              rate = w.getframerate()
+              samples = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)
+          window = rate
+          ratios = []
+          for start in range(0, len(samples) - window, window // 2):
+              x = samples[start:start+window]
+              if np.max(np.abs(x)) < 50:
+                  continue
+              spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+              freq = np.fft.rfftfreq(len(x), 1 / rate)
+              voice = spectrum[(freq >= 300) & (freq <= 3400)].sum()
+              total = spectrum[(freq >= 80) & (freq <= 4000)].sum()
+              ratios.append(float(voice / max(total, 1)))
+          best = max(ratios, default=0.0)
+          print(f"Broadband voice-band energy ratios across live Icecast capture: {ratios}")
+          print(f"Maximum voice-band ratio: {best:.4f}")
+          assert best > 0.08, "No broadband voice-like segment detected in captured Icecast audio"
+          print("Detected speech-band audio in the actual Liquidsoap -> Icecast stream.")
+          PY
+
+          # Confirm the queue was consumed by Liquidsoap rather than merely generated.
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "services/dj_voice")
+          from dj_voice_worker import DJVoiceWorker
+          worker = DJVoiceWorker()
+          depth = worker.queue_depth()
+          print(f"Liquidsoap DJ queue depth after playback window: {depth}")
+          assert depth == 0, "DJ announcement remained queued; playback not confirmed"
+          PY
+          grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log
+          grep -Ei 'dj_[^ ]+\.wav|request.queue|dj_voice_queue' /tmp/venice-liquidsoap.log | tail -n 30 || true
+          echo "Offline DJ audio traversed Piper -> Liquidsoap -> Icecast and was detected in captured stream."
+
+      - name: Generate real MP3 and verify browser + proxy stream through Caddy
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The real Liquidsoap/Piper pipeline is already publishing to Icecast.
+          # Keep its worker and playout processes alive for the browser fetch.
+          sleep 2
+
+          # Fetch actual Chromium via Playwright; no project dependency is added.
+          npx --yes playwright install chromium
+          CHROMIUM="$(find "$HOME/.cache/ms-playwright" -type f \
+            \( -path '*/chrome-linux*/chrome' -o -path '*/chrome-headless-shell-linux*/chrome-headless-shell' \) \
+            -perm -u+x | head -n 1)"
+          test -n "$CHROMIUM"
+          echo "Headless browser: $CHROMIUM"
+
+          # Navigate the real homepage directly. Do not iframe it: Caddy
+          # intentionally sends X-Frame-Options: DENY.
+          "$CHROMIUM" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --no-zygote --dump-dom --virtual-time-budget=3000 \
+            http://127.0.0.1:8088/ > /tmp/venice-homepage-dom.html
+          grep -Fq 'Venice Tag Radio' /tmp/venice-homepage-dom.html
+          grep -Fq 'src="/live.mp3"' /tmp/venice-homepage-dom.html
+          echo "Chromium navigated directly to the real Venice Tag Radio homepage."
+
+          # A separate same-origin page verifies actual MP3 bytes in Chromium.
+          cat > web/radio/__browser-smoke.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>Venice stream browser smoke test</title>
+          <pre id="result">RUNNING</pre>
+          <script>
+          (async () => {
+            const out = document.getElementById("result");
+            try {
+              const response = await fetch("/live.mp3");
+              const reader = response.body.getReader();
+              const first = await reader.read();
+              const type = response.headers.get("content-type") || "";
+              const ok = response.ok && type.toLowerCase().includes("audio/mpeg")
+                && first.value && first.value.byteLength > 0;
+              await reader.cancel();
+              document.body.dataset.stream = ok ? "pass" : "fail";
+              out.textContent = JSON.stringify({
+                browser: "Chromium",
+                streamHttpStatus: response.status,
+                streamContentType: type,
+                firstChunkBytes: first.value ? first.value.byteLength : 0,
+                streamReceivedInBrowser: !!ok
+              }, null, 2);
+            } catch (error) {
+              document.body.dataset.error = "true";
+              out.textContent = String(error && error.stack || error);
+            }
+          })();
+          </script>
+          HTML
+
+          "$CHROMIUM" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --no-zygote --dump-dom --virtual-time-budget=10000 \
+            http://127.0.0.1:8088/__browser-smoke.html > /tmp/venice-browser-dom.html
+          cat /tmp/venice-browser-dom.html
+          grep -Fq 'data-stream="pass"' /tmp/venice-browser-dom.html
+          grep -Fq '"streamReceivedInBrowser": true' /tmp/venice-browser-dom.html
+          echo "Headless Chromium received MP3 bytes from Caddy -> Icecast."
+
+          # Independent raw HTTP stream check remains as a second client test.
+          set +e
+          curl --silent --show-error --max-time 4 \
+            -D /tmp/venice-stream.headers \
+            -o /tmp/venice-stream.sample \
+            http://127.0.0.1:8088/live.mp3
+          CURL_STATUS=$?
+          set -e
+          test "$CURL_STATUS" -eq 28
+          grep -Eiq '^Content-Type: audio/mpeg' /tmp/venice-stream.headers
+          test -s /tmp/venice-stream.sample
+          file /tmp/venice-stream.sample
+          echo "Real MP3 bytes received through Caddy -> Icecast via curl too."
+
+      - name: Report versions and service logs
+        if: always()
+        run: |
+          echo '## Venice Radio lab results' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Temporary GitHub-hosted Ubuntu 24.04 runner; no deployment or repository merge.' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Installed versions' >> "$GITHUB_STEP_SUMMARY"
+          (icecast2 -v 2>&1 || true) | head -n 3 >> "$GITHUB_STEP_SUMMARY"
+          (docker exec venice-radio-caddy caddy version 2>&1 || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### Icecast stdout' >> "$GITHUB_STEP_SUMMARY"
+          (cat /tmp/icecast/stdout.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### Icecast error log' >> "$GITHUB_STEP_SUMMARY"
+          (sudo tail -n 100 /tmp/icecast/log/error.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### DJ worker log' >> "$GITHUB_STEP_SUMMARY"
+          (cat /tmp/venice-dj-worker.log 2>/dev/null || true) | tail -n 120 >> "$GITHUB_STEP_SUMMARY"
+          echo '### Radio pipeline failure diagnostics' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The DJ worker log above includes complete Python tracebacks for socket/Piper failures.' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Liquidsoap log' >> "$GITHUB_STEP_SUMMARY"
+          (cat /tmp/venice-liquidsoap.log 2>/dev/null || true) | tail -n 160 >> "$GITHUB_STEP_SUMMARY"
+          echo '### Caddy logs' >> "$GITHUB_STEP_SUMMARY"
+          (docker logs venice-radio-caddy 2>&1 || true) | tail -n 80 >> "$GITHUB_STEP_SUMMARY"
+          docker rm -f venice-radio-caddy 2>/dev/null || true
+          sudo pkill -x icecast2 2>/dev/null || true
