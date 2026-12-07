@@ -339,7 +339,16 @@ jobs:
             fi
             sleep 1
           done
-          grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log
+          if ! grep -Fq 'Queued offline DJ link:' /tmp/venice-dj-worker.log; then
+            echo "DJ worker did not enqueue an offline voice clip before timeout."
+            echo "----- DJ worker log -----"
+            cat /tmp/venice-dj-worker.log || true
+            echo "----- Liquidsoap log -----"
+            cat /tmp/venice-liquidsoap.log || true
+            echo "----- Runtime sockets -----"
+            ls -la "$RADIO_RUNTIME" || true
+            exit 1
+          fi
           ls -lh $RUNNER_TEMP/venice-tag/dj-voice/ready/dj_*.wav
           python3 - <<'PY'
           import glob, os, sys
@@ -494,6 +503,10 @@ jobs:
           (cat /tmp/icecast/stdout.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
           echo '### Icecast error log' >> "$GITHUB_STEP_SUMMARY"
           (sudo tail -n 100 /tmp/icecast/log/error.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '### DJ worker log' >> "$GITHUB_STEP_SUMMARY"
+          (cat /tmp/venice-dj-worker.log 2>/dev/null || true) | tail -n 120 >> "$GITHUB_STEP_SUMMARY"
+          echo '### Liquidsoap log' >> "$GITHUB_STEP_SUMMARY"
+          (cat /tmp/venice-liquidsoap.log 2>/dev/null || true) | tail -n 160 >> "$GITHUB_STEP_SUMMARY"
           echo '### Caddy logs' >> "$GITHUB_STEP_SUMMARY"
           (docker logs venice-radio-caddy 2>&1 || true) | tail -n 80 >> "$GITHUB_STEP_SUMMARY"
           docker rm -f venice-radio-caddy 2>/dev/null || true
