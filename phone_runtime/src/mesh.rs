@@ -7,7 +7,9 @@ use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) const VER: u8 = 2;
+// Protocol major 3 isolates the recovered FTW registry from active Venice Bridge v2.
+// In particular, type 9 is T_SOSB here and T_BOARD in v2; parsers must reject cross-version frames.
+pub(crate) const VER: u8 = 3;
 pub(crate) const SIG_LEN: usize = 64;
 pub(crate) const FLAG_SIGNED: u8 = 0x01; // reserved: a 64-byte signature follows the payload
 pub(crate) const FLAG_NAMED: u8 = 0x02; // the payload starts with the sender's name and a NUL
@@ -67,7 +69,7 @@ pub(crate) fn rand_u64() -> u64 {
 }
 
 /// Frame layout (big-endian):
-///   0  byte0 = version(2 bits) | type(4 bits) | flags(2 bits)
+///   0  byte0 = protocol major (2 bits) | type (4 bits) | flags (2 bits)
 ///   1  ttl
 ///   2  src (4)
 ///   6  counter (3)          src + counter = the 56-bit message id
@@ -511,6 +513,18 @@ mod tests {
         n.send(0, frame(VOICE, 6, 8));
         assert_eq!(n.got[2], vec![6]);
         assert!(n.nodes[1].store.ids(10).is_empty());
+    }
+
+    #[test]
+    fn protocol_v3_is_required_for_legacy_structured_sos_tag() {
+        let legacy_sos = frame(T_SOSB, 0x1234, 8);
+        assert_eq!(legacy_sos[0] >> 6, 3);
+        assert_eq!(parse(&legacy_sos).unwrap().ftype, T_SOSB);
+
+        // Same tag in active Bridge v2 is BeachBoard and must not parse here.
+        let mut active_board_v2 = legacy_sos.clone();
+        active_board_v2[0] = (2 << 6) | (T_SOSB << 2);
+        assert!(parse(&active_board_v2).is_none());
     }
 
     #[test]
