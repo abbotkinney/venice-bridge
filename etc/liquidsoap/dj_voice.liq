@@ -26,9 +26,11 @@ def venice_dj_voice_track_event(m) =
 end
 
 def venice_dj_voice_program(music) =
-  music.on_track(venice_dj_voice_track_event)
+  # Use the explicit source.on_track operator (source, handler) rather than
+  # method dispatch on the playlist. This is supported by Liquidsoap 2.2.x.
+  music_with_events = source.on_track(music, venice_dj_voice_track_event)
   # Re-evaluate only at track boundaries. Queued speech cannot preempt music.
-  fallback(track_sensitive=true, [dj_voice_queue, music])
+  fallback(track_sensitive=true, [dj_voice_queue, music_with_events])
 end
 
 # CI note: exercise this source normalization with the pinned Ubuntu Liquidsoap package.
