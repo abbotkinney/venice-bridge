@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from services.dj_voice.dj_voice_worker import (
-    DJVoiceWorker, clean_field, local_dj_copy, make_prompt,
+    DJVoiceWorker, clean_field, limit_spoken_copy, local_dj_copy, make_prompt,
     parse_track_event, require_loopback_url, validate_wav,
 )
 
@@ -32,6 +32,10 @@ class DJVoiceWorkerTests(unittest.TestCase):
                     "http://192.168.1.4:11434/api/generate"):
             with self.assertRaises(ValueError):
                 require_loopback_url(url)
+
+    def test_spoken_copy_is_hard_limited_to_24_words(self):
+        text = " ".join(f"word{i}" for i in range(40))
+        self.assertEqual(len(limit_spoken_copy(text).split()), 24)
 
     def test_template_fallback_when_model_disabled(self):
         self.assertEqual(local_dj_copy("Artist", "Track", "http://127.0.0.1:11434/api/generate", "", 1),
