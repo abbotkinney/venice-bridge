@@ -213,42 +213,39 @@ jobs:
           test -n "$CHROMIUM"
           echo "Headless browser: $CHROMIUM"
 
-          # This temporary page loads the real radio homepage in an iframe,
-          # then fetches the live mount from the same origin and reads MP3 bytes.
+          # Navigate the real homepage directly. Do not iframe it: Caddy
+          # intentionally sends X-Frame-Options: DENY.
+          "$CHROMIUM" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --no-zygote --dump-dom --virtual-time-budget=3000 \
+            http://127.0.0.1:8088/ > /tmp/venice-homepage-dom.html
+          grep -Fq 'Venice Tag Radio' /tmp/venice-homepage-dom.html
+          grep -Fq 'src="/live.mp3"' /tmp/venice-homepage-dom.html
+          echo "Chromium navigated directly to the real Venice Tag Radio homepage."
+
+          # A separate same-origin page verifies actual MP3 bytes in Chromium.
           cat > web/radio/__browser-smoke.html <<'HTML'
           <!doctype html>
           <meta charset="utf-8">
-          <title>Venice browser smoke test</title>
-          <iframe id="radio" src="/" width="800" height="600"></iframe>
+          <title>Venice stream browser smoke test</title>
           <pre id="result">RUNNING</pre>
           <script>
           (async () => {
             const out = document.getElementById("result");
             try {
-              const frame = document.getElementById("radio");
-              await new Promise((resolve, reject) => {
-                frame.onload = resolve;
-                frame.onerror = reject;
-                if (frame.contentDocument && frame.contentDocument.readyState === "complete") resolve();
-              });
-              const pageText = frame.contentDocument.body.innerText;
-              const pageOk = pageText.includes("Venice Tag Radio");
               const response = await fetch("/live.mp3");
               const reader = response.body.getReader();
               const first = await reader.read();
               const type = response.headers.get("content-type") || "";
-              const streamOk = response.ok && type.toLowerCase().includes("audio/mpeg")
+              const ok = response.ok && type.toLowerCase().includes("audio/mpeg")
                 && first.value && first.value.byteLength > 0;
               await reader.cancel();
-              document.body.dataset.page = pageOk ? "pass" : "fail";
-              document.body.dataset.stream = streamOk ? "pass" : "fail";
+              document.body.dataset.stream = ok ? "pass" : "fail";
               out.textContent = JSON.stringify({
                 browser: "Chromium",
-                homepageRendered: pageOk,
                 streamHttpStatus: response.status,
                 streamContentType: type,
                 firstChunkBytes: first.value ? first.value.byteLength : 0,
-                streamReceivedInBrowser: !!streamOk
+                streamReceivedInBrowser: !!ok
               }, null, 2);
             } catch (error) {
               document.body.dataset.error = "true";
@@ -262,11 +259,9 @@ jobs:
             --no-zygote --dump-dom --virtual-time-budget=10000 \
             http://127.0.0.1:8088/__browser-smoke.html > /tmp/venice-browser-dom.html
           cat /tmp/venice-browser-dom.html
-          grep -Fq 'data-page="pass"' /tmp/venice-browser-dom.html
           grep -Fq 'data-stream="pass"' /tmp/venice-browser-dom.html
-          grep -Fq '"homepageRendered": true' /tmp/venice-browser-dom.html
           grep -Fq '"streamReceivedInBrowser": true' /tmp/venice-browser-dom.html
-          echo "Headless Chromium rendered the radio homepage and received MP3 bytes from Caddy -> Icecast."
+          echo "Headless Chromium received MP3 bytes from Caddy -> Icecast."
 
           # Independent raw HTTP stream check remains as a second client test.
           set +e
