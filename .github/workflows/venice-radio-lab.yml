@@ -505,6 +505,8 @@ jobs:
           (sudo tail -n 100 /tmp/icecast/log/error.log 2>/dev/null || true) >> "$GITHUB_STEP_SUMMARY"
           echo '### DJ worker log' >> "$GITHUB_STEP_SUMMARY"
           (cat /tmp/venice-dj-worker.log 2>/dev/null || true) | tail -n 120 >> "$GITHUB_STEP_SUMMARY"
+          echo '### Radio pipeline failure diagnostics' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The DJ worker log above includes complete Python tracebacks for socket/Piper failures.' >> "$GITHUB_STEP_SUMMARY"
           echo '### Liquidsoap log' >> "$GITHUB_STEP_SUMMARY"
           (cat /tmp/venice-liquidsoap.log 2>/dev/null || true) | tail -n 160 >> "$GITHUB_STEP_SUMMARY"
           echo '### Caddy logs' >> "$GITHUB_STEP_SUMMARY"
