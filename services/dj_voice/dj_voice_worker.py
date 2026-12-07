@@ -124,6 +124,9 @@ class DJVoiceWorker:
             conn.settimeout(3)
             conn.connect(str(self.liquidsoap_socket))
             conn.sendall((command + "\n").encode("utf-8"))
+            # Liquidsoap's Unix socket command server reads the request stream
+            # through EOF. Half-close the write side before waiting for END.
+            conn.shutdown(socket.SHUT_WR)
             response = bytearray()
             while b"END\n" not in response and len(response) < 8192:
                 chunk = conn.recv(1024)
