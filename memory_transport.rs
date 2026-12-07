@@ -69,6 +69,15 @@ impl MemoryEndpoint {
 }
 
 impl Transport for MemoryEndpoint {
+    fn descriptor(&self) -> crate::adapter::AdapterDescriptor {
+        crate::adapter::AdapterDescriptor::new(
+            "venice.memory",
+            crate::adapter::AdapterVersion::V1_0_0,
+            TransportKind::Memory,
+            crate::adapter::LinkCapabilities::complete_frame_unicast(self.max_frame_len()),
+        )
+    }
+
     fn kind(&self) -> TransportKind { TransportKind::Memory }
 
     fn max_frame_len(&self) -> usize { self.network.max_frame_len }
