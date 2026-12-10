@@ -17,4 +17,5 @@ pub mod ham;
 pub mod kiss;
 pub mod meshcore;
 pub mod node_link;
+pub mod rlink_adapter;
 pub mod wire;
