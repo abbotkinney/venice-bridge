@@ -153,6 +153,11 @@ impl NodeLink {
 
     /// Queues one packet for broadcast on our port. Returns the packet id used.
     pub fn send(&mut self, payload: &[u8]) -> Result<u32, SendError> {
+        self.send_to(wire::BROADCAST, payload)
+    }
+
+    /// Queues one packet for a specific Meshtastic node number on our configured channel.
+    pub fn send_to(&mut self, to: u32, payload: &[u8]) -> Result<u32, SendError> {
         if self.state != State::Ready {
             return Err(SendError::NotReady);
         }
@@ -162,7 +167,7 @@ impl NodeLink {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         let msg = wire::to_radio_packet(&TxPacket {
-            to: wire::BROADCAST,
+            to,
             channel: self.cfg.channel,
             portnum: self.cfg.portnum,
             payload,
@@ -263,6 +268,15 @@ mod tests {
         let Action::WriteToRadio(w) = &acts[0] else { panic!() };
         let expect = wire::to_radio_packet(&TxPacket { to: wire::BROADCAST, channel: 0, portnum: PORT, payload: b"abc", id: 1000, hop_limit: 3, want_ack: false });
         assert_eq!(w, &expect);
+    }
+
+    #[test]
+    fn send_to_targets_the_selected_node_number() {
+        let mut l = ready();
+        assert_eq!(l.send_to(0x11223344, b"private"), Ok(1000));
+        let Action::WriteToRadio(w) = l.pop_action().unwrap() else { panic!() };
+        let expect = wire::to_radio_packet(&TxPacket { to: 0x11223344, channel: 0, portnum: PORT, payload: b"private", id: 1000, hop_limit: 3, want_ack: false });
+        assert_eq!(w, expect);
     }
 
     #[test]
