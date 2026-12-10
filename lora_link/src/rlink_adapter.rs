@@ -45,9 +45,9 @@ impl GatewayBoundary for MeshtasticRLinkAdapter{
 }
 
 pub struct MeshCoreAdapterConfig{pub interface_id:u32,pub config:McConfig,pub channel_label:String,pub preset:String}
-pub struct MeshCoreRLinkAdapter{link:McLink,interface_id:u32,channel_id:String,channel_label:String,preset:String}
+pub struct MeshCoreRLinkAdapter{link:McLink,interface_id:u32,channel_index:u8,channel_id:String,channel_label:String,preset:String}
 impl MeshCoreRLinkAdapter{
- pub fn new(c:MeshCoreAdapterConfig)->Result<Self,crate::meshcore::McConfigError>{let channel_id=format!("{}:{}",c.channel_label,c.config.channel_idx);Ok(Self{link:McLink::new(c.config)?,interface_id:c.interface_id,channel_id,channel_label:c.channel_label,preset:c.preset})}
+ pub fn new(c:MeshCoreAdapterConfig)->Result<Self,crate::meshcore::McConfigError>{let channel_index=c.config.channel_idx;let channel_id=format!("{}:{}",c.channel_label,channel_index);Ok(Self{link:McLink::new(c.config)?,interface_id:c.interface_id,channel_index,channel_id,channel_label:c.channel_label,preset:c.preset})}
  pub fn connected(&mut self){self.link.connected()}
  pub fn mtu_set(&mut self){self.link.mtu_set()}
  pub fn frame(&mut self,b:&[u8]){self.link.frame(b)}
@@ -71,7 +71,7 @@ impl PacketBoundary for MeshCoreRLinkAdapter{
 impl GatewayBoundary for MeshCoreRLinkAdapter{
  fn capabilities(&self)->AdapterCapabilities{MeshCoreRLinkAdapter::capabilities(self)}
  fn receive_events(&mut self)->Result<Vec<InboundEvent>,BoundaryError>{
-  let mut out=Vec::new();while let Some(event)=self.link.pop_event(){if let McEvent::Rx(rx)=event{if rx.channel.to_string()!=self.channel_id.rsplit(':').next().unwrap_or(""){continue}out.push(InboundEvent{transport_id:10,interface_id:self.interface_id,source_id:"meshcore-channel".into(),destination_id:None,channel_id:self.channel_id.clone(),channel_label:self.channel_label.clone(),preset:self.preset.clone(),received_at_ms:now_ms(),payload:rx.payload,rssi_dbm:None,snr_cdb:Some((rx.snr_db*100.0).round() as i16),delivery_receipt:false});}}Ok(out)
+  let mut out=Vec::new();while let Some(event)=self.link.pop_event(){if let McEvent::Rx(rx)=event{if rx.channel!=self.channel_index{continue}out.push(InboundEvent{transport_id:10,interface_id:self.interface_id,source_id:"meshcore-channel".into(),destination_id:None,channel_id:self.channel_id.clone(),channel_label:self.channel_label.clone(),preset:self.preset.clone(),received_at_ms:now_ms(),payload:rx.payload,rssi_dbm:None,snr_cdb:Some((rx.snr_db*100.0).round() as i16),delivery_receipt:false});}}Ok(out)
  }
  fn send_authorized(&mut self,r:OutboundRequest)->Result<String,BoundaryError>{validate_request(&r)?;PacketBoundary::send(self,&r.destination_id,&r.channel_id,&r.payload)}
 }
