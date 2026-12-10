@@ -1,0 +1,23 @@
+name: Venice Bridge R-LINK adapter checks
+on:
+  push:
+    branches: [feat/rlink-core-bridge, main]
+    paths:
+      - "lora_link/**"
+      - ".github/workflows/rlink-bridge.yml"
+  pull_request:
+    paths:
+      - "lora_link/**"
+      - ".github/workflows/rlink-bridge.yml"
+jobs:
+  rust-adapters:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Test Venice Bridge state machines and R-LINK boundary
+        run: cargo test --manifest-path lora_link/Cargo.toml
+      - name: Clippy
+        run: cargo clippy --manifest-path lora_link/Cargo.toml --all-targets -- -D warnings
