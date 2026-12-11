@@ -320,6 +320,42 @@ mod tests {
     }
 
     #[test]
+    fn existing_mesh_pump_relays_between_three_udp_nodes() {
+        use crate::mesh::{build, Mesh, T_SOS};
+
+        let mut transport_a = LocalDatagramTransport::bind(loopback(), 16 * 1024).unwrap();
+        let mut transport_b = LocalDatagramTransport::bind(loopback(), 16 * 1024).unwrap();
+        let mut transport_c = LocalDatagramTransport::bind(loopback(), 16 * 1024).unwrap();
+
+        let address_a = transport_a.local_addr().unwrap();
+        let address_b = transport_b.local_addr().unwrap();
+        let address_c = transport_c.local_addr().unwrap();
+
+        // A—B—C: B is the only path between A and C.
+        transport_a.register_peer(20, address_b).unwrap();
+        transport_b.register_peer(10, address_a).unwrap();
+        transport_b.register_peer(30, address_c).unwrap();
+        transport_c.register_peer(20, address_b).unwrap();
+
+        let mut mesh_a = Mesh::default();
+        let mut mesh_b = Mesh::default();
+        let mut mesh_c = Mesh::default();
+
+        mesh_a.pump_transport(&mut transport_a).unwrap();
+        mesh_b.pump_transport(&mut transport_b).unwrap();
+        mesh_c.pump_transport(&mut transport_c).unwrap();
+
+        let event = build(T_SOS, 0, 8, (0x11223344u64 << 24) | 2, 0, b"three node relay");
+        mesh_a.send_local(&event);
+        mesh_a.pump_transport(&mut transport_a).unwrap();
+        mesh_b.pump_transport(&mut transport_b).unwrap();
+        mesh_c.pump_transport(&mut transport_c).unwrap();
+
+        assert_eq!(mesh_b.pop_delivered(), Some(event.clone()));
+        assert_eq!(mesh_c.pop_delivered(), Some(event));
+    }
+
+    #[test]
     fn remove_peer_clears_both_directions() {
         let mut a = LocalDatagramTransport::bind(loopback(), 128).unwrap();
         let b = LocalDatagramTransport::bind(loopback(), 128).unwrap();
