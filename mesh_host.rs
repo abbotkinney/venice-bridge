@@ -680,13 +680,12 @@ mod tests {
             stream,
             PeerCredentials { pid: 1, uid: 0, gid: 0 },
         );
-        for request_id in 0..CLIENT_EGRESS_MAX_FRAMES as u64 {
-            client.enqueue(IpcFrame::new(
-                MessageKind::Status,
-                request_id,
-                vec![0xA5; 60_000],
-            )).unwrap();
+        // Seed a valid bounded write backlog directly so the test does not
+        // depend on the kernel's socket send-buffer size.
+        for _ in 0..CLIENT_EGRESS_MAX_FRAMES {
+            client.write_queue.push_back((vec![0xA5; 60_000], 0));
         }
+        client.write_bytes = CLIENT_EGRESS_MAX_FRAMES * 60_000;
         host.clients.insert(1, client);
 
         let started = Instant::now();
