@@ -11,7 +11,7 @@ use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::raw::{c_int, c_void};
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -251,6 +251,8 @@ impl Client {
 struct Host {
     config: Config,
     listener: UnixListener,
+    socket_device: u64,
+    socket_inode: u64,
     runtime: MeshRuntime,
     clients: BTreeMap<u64, Client>,
     next_client_id: u64,
@@ -275,6 +277,12 @@ impl Host {
         prepare_socket_path(&config.socket_path)?;
         let listener = UnixListener::bind(&config.socket_path)?;
         fs::set_permissions(&config.socket_path, fs::Permissions::from_mode(0o660))?;
+        let socket_metadata = fs::symlink_metadata(&config.socket_path)?;
+        if !socket_metadata.file_type().is_socket() {
+            return Err("bound IPC path is no longer a socket".into());
+        }
+        let socket_device = socket_metadata.dev();
+        let socket_inode = socket_metadata.ino();
         listener.set_nonblocking(true)?;
 
         let runtime = MeshRuntime::open(
@@ -290,7 +298,7 @@ impl Host {
             config.peers.len()
         );
         Ok(Self {
-            config, listener, runtime, clients: BTreeMap::new(), next_client_id: 1,
+            config, listener, socket_device, socket_inode, runtime, clients: BTreeMap::new(), next_client_id: 1,
             ingress: VecDeque::new(), ingress_bytes: 0, started: Instant::now(),
             last_pump: Instant::now(), pump_errors: 0, pump_successes: 0,
             publish_accepted: 0, publish_rejected: 0, busy_rejected: 0,
@@ -598,9 +606,33 @@ impl Host {
             std::thread::sleep(Duration::from_millis(1));
         }
         self.clients.clear();
-        let _ = fs::remove_file(&self.config.socket_path);
+        if let Err(error) = remove_owned_socket(
+            &self.config.socket_path,
+            self.socket_device,
+            self.socket_inode,
+        ) {
+            eprintln!("could not remove owned IPC socket path: {error}");
+        }
         eprintln!("venice-mesh-host stopped; no remote-delivery guarantee implied");
     }
+}
+
+fn remove_owned_socket(path: &Path, expected_device: u64, expected_inode: u64) -> io::Result<bool> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    // Do not unlink a path that was replaced after this process bound its
+    // listener. In particular, never remove an ordinary file during shutdown.
+    if !metadata.file_type().is_socket()
+        || metadata.dev() != expected_device
+        || metadata.ino() != expected_inode
+    {
+        return Ok(false);
+    }
+    fs::remove_file(path)?;
+    Ok(true)
 }
 
 fn error_frame(request_id: u64, code: &str) -> IpcFrame {
@@ -656,6 +688,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_socket_cleanup_removes_only_the_listener_inode() {
+        let directory = std::env::temp_dir()
+            .join(format!("venice-mesh-host-owned-socket-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+
+        let owned_path = directory.join("owned.sock");
+        let listener = UnixListener::bind(&owned_path).unwrap();
+        let owned = fs::symlink_metadata(&owned_path).unwrap();
+        assert!(remove_owned_socket(&owned_path, owned.dev(), owned.ino()).unwrap());
+        drop(listener);
+        assert!(!owned_path.exists());
+
+        let replaced_path = directory.join("replaced.sock");
+        let old_listener = UnixListener::bind(&replaced_path).unwrap();
+        let old_identity = fs::symlink_metadata(&replaced_path).unwrap();
+        fs::remove_file(&replaced_path).unwrap();
+        fs::write(&replaced_path, b"do not delete this replacement").unwrap();
+        assert!(!remove_owned_socket(&replaced_path, old_identity.dev(), old_identity.ino()).unwrap());
+        assert_eq!(fs::read(&replaced_path).unwrap(), b"do not delete this replacement");
+        drop(old_listener);
+
+        fs::remove_dir_all(&directory).unwrap();
+    }
 
     #[test]
     fn shutdown_egress_flush_stops_at_the_configured_deadline() {
