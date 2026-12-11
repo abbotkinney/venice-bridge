@@ -75,6 +75,16 @@ This separates the mesh lifecycle from the choice of carrier: a future R-LINK-ba
 
 A deterministic in-memory integration test exercises `MeshRuntime::from_transport` through the same publish, mesh-pump, and receive path. This is software contract coverage only, not hardware or native R-LINK adapter verification.
 
+### Why the current R-LINK boundary is not a drop-in `Transport`
+
+Venice Bridge PR #16 exposes `PacketBoundary` and `GatewayBoundary` adapters, but those interfaces are not interchangeable with `Transport` without an explicit policy-aware bridge:
+
+- `Transport::send_frame(peer, bytes)` carries only a transport-local peer handle and bytes. R-LINK `GatewayBoundary::send_authorized` requires an `OutboundRequest` with destination, channel, authorization identifier, and expiry. A bridge must obtain that authorization context from a trusted caller or policy layer; it must never invent a placeholder authorization ID or treat a nonempty string as proof of identity.
+- `Transport::recv_frame()` returns a source peer handle and bytes. R-LINK `receive_events()` returns source/destination/channel metadata and observations. A bridge needs a documented, stable mapping from those fields to local peer handles and must preserve channel/source metadata for the application; it must not turn observed radio identifiers into authenticated Venice identities.
+- The bridge must enforce the intersection of the Venice frame limit and adapter payload limit, preserve complete-frame boundaries, and leave native MAC/channel access, fragmentation, retries, and link acknowledgements with the underlying firmware/protocol stack.
+
+Until those mappings and authorization handoffs are implemented and tested, `MeshRuntime::from_transport` is only a generic injection seam. The in-memory test does not establish R-LINK interoperability or authorization.
+
 ## Cross-repository adapter ownership and integration map
 
 The local Venice Mesh Runtime is one transport endpoint, not the universal hardware-adapter layer. Keep the following responsibilities separate:
