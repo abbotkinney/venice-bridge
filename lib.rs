@@ -27,6 +27,7 @@ pub mod transport;
 pub mod adapter;
 pub mod local_datagram;
 pub mod mesh_runtime;
+pub mod mesh_ipc;
 pub mod clock;
 pub mod envelope_framing;
 pub mod prudence_glue;
