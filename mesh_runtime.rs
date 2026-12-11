@@ -11,12 +11,14 @@ use crate::local_datagram::LocalDatagramTransport;
 use crate::mesh::{self, Mesh, T_HELLO, T_INV, T_REQ};
 use crate::transport::{Transport, TransportError};
 use std::fmt;
+use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 
 #[derive(Debug)]
 pub enum RuntimeError {
     Transport(TransportError),
+    Io(io::Error),
     InvalidFrame,
     ControlFrameNotAllowed,
 }
@@ -25,6 +27,7 @@ impl fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Transport(error) => write!(f, "transport error: {error}"),
+            Self::Io(error) => write!(f, "runtime storage error: {error}"),
             Self::InvalidFrame => write!(f, "invalid Venice mesh frame"),
             Self::ControlFrameNotAllowed => write!(f, "mesh control frames cannot be published by applications"),
         }
@@ -65,6 +68,7 @@ impl MeshRuntime {
         data_dir: &Path,
         peers: &[(u64, SocketAddr)],
     ) -> Result<Self, RuntimeError> {
+        std::fs::create_dir_all(data_dir.join("frames")).map_err(RuntimeError::Io)?;
         let mut transport = LocalDatagramTransport::bind(bind, max_frame_len)?;
         for (peer_id, address) in peers {
             transport.register_peer(*peer_id, *address)?;
@@ -178,12 +182,12 @@ mod tests {
     fn two_runtime_instances_exchange_mesh_events() {
         let dir_a = temp_dir();
         let dir_b = temp_dir();
-        fn reserve_loopback_addr() -> SocketAddr {
-            let socket = std::net::UdpSocket::bind(loopback()).unwrap();
-            socket.local_addr().unwrap()
-        }
-        let addr_a = reserve_loopback_addr();
-        let addr_b = reserve_loopback_addr();
+        let socket_a = std::net::UdpSocket::bind(loopback()).unwrap();
+        let socket_b = std::net::UdpSocket::bind(loopback()).unwrap();
+        let addr_a = socket_a.local_addr().unwrap();
+        let addr_b = socket_b.local_addr().unwrap();
+        drop(socket_a);
+        drop(socket_b);
         let mut a = MeshRuntime::open(addr_a, 16 * 1024, &dir_a, &[(2, addr_b)]).unwrap();
         let mut b = MeshRuntime::open(addr_b, 16 * 1024, &dir_b, &[(1, addr_a)]).unwrap();
 
