@@ -694,4 +694,34 @@ mod tests {
 
         assert!(!config.authorize(PeerCredentials { pid: 1, uid: 0, gid: 0 }));
     }
+
+    #[test]
+    fn refuses_to_unlink_a_live_socket_and_removes_a_stale_one() {
+        let directory = std::env::temp_dir().join(format!("venice-mesh-host-live-{}", std::process::id()));
+        let path = directory.join("mesh.sock");
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+
+        prepare_socket_path(&path).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
+        assert_eq!(prepare_socket_path(&path).unwrap_err().kind(), io::ErrorKind::AddrInUse);
+        drop(listener);
+
+        prepare_socket_path(&path).unwrap();
+        assert!(!path.exists());
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn refuses_to_replace_a_regular_file_at_the_socket_path() {
+        let directory = std::env::temp_dir().join(format!("venice-mesh-host-file-{}", std::process::id()));
+        let path = directory.join("mesh.sock");
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(&path, b"keep").unwrap();
+
+        assert_eq!(prepare_socket_path(&path).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), b"keep");
+        fs::remove_dir_all(&directory).unwrap();
+    }
 }
