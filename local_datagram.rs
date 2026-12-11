@@ -1,0 +1,262 @@
+//! Non-blocking UDP transport for trusted local-network peers.
+//!
+//! This adapter carries complete Venice frames over an owner-configured UDP
+//! socket. It does not discover peers, authenticate them, encrypt payloads,
+//! fragment frames, or provide durable delivery. Use an authenticated network
+//! boundary (for example, a separately configured VPN) and the Venice
+//! application security layer when crossing an untrusted network.
+//!
+//! Peer IDs are local handles mapped explicitly to socket addresses. Unknown
+//! source addresses are dropped rather than promoted into the peer table.
+
+use crate::adapter::{AdapterDescriptor, AdapterVersion, LinkCapabilities};
+use crate::transport::{
+    validate_frame_len, PeerId, ReceivedFrame, Transport, TransportError, TransportKind,
+};
+use std::collections::BTreeMap;
+use std::net::{SocketAddr, UdpSocket};
+
+/// Maximum UDP payload size for IPv4 (excluding IP and UDP headers).
+const MAX_UDP_PAYLOAD: usize = 65_507;
+
+/// A non-blocking UDP socket with an explicit peer allowlist.
+pub struct LocalDatagramTransport {
+    socket: UdpSocket,
+    max_frame_len: usize,
+    peers_by_id: BTreeMap<PeerId, SocketAddr>,
+    ids_by_addr: BTreeMap<SocketAddr, PeerId>,
+}
+
+impl LocalDatagramTransport {
+    /// Bind a UDP socket and set it non-blocking.
+    ///
+    /// `max_frame_len` is capped at the largest IPv4 UDP payload. The caller
+    /// must register peers with `register_peer` before sending to them.
+    pub fn bind(
+        address: SocketAddr,
+        max_frame_len: usize,
+    ) -> Result<Self, TransportError> {
+        if max_frame_len > MAX_UDP_PAYLOAD {
+            return Err(TransportError::Io(format!(
+                "maximum frame length {max_frame_len} exceeds UDP payload limit {MAX_UDP_PAYLOAD}"
+            )));
+        }
+        let socket = UdpSocket::bind(address).map_err(map_io_error)?;
+        socket.set_nonblocking(true).map_err(map_io_error)?;
+        Ok(Self {
+            socket,
+            max_frame_len,
+            peers_by_id: BTreeMap::new(),
+            ids_by_addr: BTreeMap::new(),
+        })
+    }
+
+    /// Return the actual local socket address (useful with port 0 in tests).
+    pub fn local_addr(&self) -> Result<SocketAddr, TransportError> {
+        self.socket.local_addr().map_err(map_io_error)
+    }
+
+    /// Add or update a peer mapping. One address and one peer ID may each map
+    /// to only one counterpart; conflicting mappings are rejected.
+    pub fn register_peer(
+        &mut self,
+        peer: PeerId,
+        address: SocketAddr,
+    ) -> Result<(), TransportError> {
+        if let Some(existing) = self.peers_by_id.get(&peer) {
+            if *existing != address {
+                return Err(TransportError::Io(format!(
+                    "peer {peer} is already mapped to {existing}"
+                )));
+            }
+        }
+        if let Some(existing_peer) = self.ids_by_addr.get(&address) {
+            if *existing_peer != peer {
+                return Err(TransportError::Io(format!(
+                    "address {address} is already mapped to peer {existing_peer}"
+                )));
+            }
+        }
+        self.peers_by_id.insert(peer, address);
+        self.ids_by_addr.insert(address, peer);
+        Ok(())
+    }
+
+    /// Remove a peer and its reverse address mapping.
+    pub fn remove_peer(&mut self, peer: PeerId) -> bool {
+        if let Some(address) = self.peers_by_id.remove(&peer) {
+            self.ids_by_addr.remove(&address);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl Transport for LocalDatagramTransport {
+    fn descriptor(&self) -> AdapterDescriptor {
+        AdapterDescriptor::new(
+            "venice.local-udp",
+            AdapterVersion::V1_0_0,
+            TransportKind::LocalDatagram,
+            LinkCapabilities {
+                max_frame_len: self.max_frame_len,
+                supports_unicast: true,
+                supports_broadcast: false,
+                supports_fragmentation: false,
+                persistent_queue: false,
+                authenticated_link: false,
+                estimated_latency_ms: None,
+            },
+        )
+    }
+
+    fn kind(&self) -> TransportKind {
+        TransportKind::LocalDatagram
+    }
+
+    fn max_frame_len(&self) -> usize {
+        self.max_frame_len
+    }
+
+    fn send_frame(&mut self, peer: PeerId, frame: &[u8]) -> Result<(), TransportError> {
+        validate_frame_len(frame.len(), self.max_frame_len)?;
+        let address = self
+            .peers_by_id
+            .get(&peer)
+            .copied()
+            .ok_or(TransportError::PeerUnavailable(peer))?;
+        match self.socket.send_to(frame, address) {
+            Ok(written) if written == frame.len() => Ok(()),
+            Ok(written) => Err(TransportError::Io(format!(
+                "UDP datagram was only partially accepted: {written}/{} bytes",
+                frame.len()
+            ))),
+            Err(error) => Err(map_io_error(error)),
+        }
+    }
+
+    /// Read at most one datagram per poll. Unknown sources are discarded.
+    /// A max+1 receive buffer detects oversized frames without allocating an
+    /// unbounded buffer from untrusted network input.
+    fn recv_frame(&mut self) -> Result<Option<ReceivedFrame>, TransportError> {
+        let mut buffer = vec![0_u8; self.max_frame_len + 1];
+        match self.socket.recv_from(&mut buffer) {
+            Ok((length, address)) => {
+                let Some(peer) = self.ids_by_addr.get(&address).copied() else {
+                    return Ok(None);
+                };
+                if length > self.max_frame_len {
+                    return Err(TransportError::FrameTooLarge {
+                        actual: length,
+                        maximum: self.max_frame_len,
+                    });
+                }
+                buffer.truncate(length);
+                Ok(Some(ReceivedFrame {
+                    peer,
+                    bytes: buffer,
+                }))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(map_io_error(error)),
+        }
+    }
+
+    fn peers(&self) -> Vec<PeerId> {
+        self.peers_by_id.keys().copied().collect()
+    }
+}
+
+fn map_io_error(error: std::io::Error) -> TransportError {
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        TransportError::WouldBlock
+    } else {
+        TransportError::Io(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loopback() -> SocketAddr {
+        "127.0.0.1:0".parse().expect("valid loopback address")
+    }
+
+    #[test]
+    fn exchanges_complete_frames_between_registered_peers() {
+        let mut a = LocalDatagramTransport::bind(loopback(), 1024).unwrap();
+        let mut b = LocalDatagramTransport::bind(loopback(), 1024).unwrap();
+        let a_addr = a.local_addr().unwrap();
+        let b_addr = b.local_addr().unwrap();
+        a.register_peer(20, b_addr).unwrap();
+        b.register_peer(10, a_addr).unwrap();
+
+        a.send_frame(20, b"venice-local-frame").unwrap();
+
+        assert_eq!(
+            b.recv_frame().unwrap(),
+            Some(ReceivedFrame {
+                peer: 10,
+                bytes: b"venice-local-frame".to_vec(),
+            })
+        );
+    }
+
+    #[test]
+    fn non_blocking_receive_returns_none_when_idle() {
+        let mut transport = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        assert_eq!(transport.recv_frame().unwrap(), None);
+    }
+
+    #[test]
+    fn rejects_oversized_frames_before_sending() {
+        let mut a = LocalDatagramTransport::bind(loopback(), 4).unwrap();
+        let b = LocalDatagramTransport::bind(loopback(), 4).unwrap();
+        a.register_peer(2, b.local_addr().unwrap()).unwrap();
+        assert_eq!(
+            a.send_frame(2, b"12345"),
+            Err(TransportError::FrameTooLarge {
+                actual: 5,
+                maximum: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_unknown_peer_ids_and_conflicting_address_mappings() {
+        let mut a = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let b = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let address = b.local_addr().unwrap();
+        assert_eq!(
+            a.send_frame(99, b"hello"),
+            Err(TransportError::PeerUnavailable(99))
+        );
+        a.register_peer(1, address).unwrap();
+        assert!(a.register_peer(2, address).is_err());
+        assert!(a.register_peer(1, "127.0.0.1:65530".parse().unwrap()).is_err());
+    }
+
+    #[test]
+    fn descriptor_is_truthful_about_security_and_delivery() {
+        let transport = LocalDatagramTransport::bind(loopback(), 512).unwrap();
+        let descriptor = transport.descriptor();
+        assert_eq!(descriptor.adapter_id, "venice.local-udp");
+        assert_eq!(descriptor.transport_kind, TransportKind::LocalDatagram);
+        assert_eq!(descriptor.capabilities.max_frame_len, 512);
+        assert!(descriptor.capabilities.supports_unicast);
+        assert!(!descriptor.capabilities.authenticated_link);
+        assert!(!descriptor.capabilities.persistent_queue);
+    }
+
+    #[test]
+    fn remove_peer_clears_both_directions() {
+        let mut a = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let b = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        a.register_peer(7, b.local_addr().unwrap()).unwrap();
+        assert!(a.remove_peer(7));
+        assert!(a.peers().is_empty());
+        assert!(!a.remove_peer(7));
+    }
+}
