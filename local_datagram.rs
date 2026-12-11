@@ -56,8 +56,8 @@ impl LocalDatagramTransport {
         self.socket.local_addr().map_err(map_io_error)
     }
 
-    /// Add or update a peer mapping. One address and one peer ID may each map
-    /// to only one counterpart; conflicting mappings are rejected.
+    /// Register a peer mapping. Re-registering the same pair is idempotent;
+    /// conflicting mappings are rejected.
     pub fn register_peer(
         &mut self,
         peer: PeerId,
@@ -248,6 +248,47 @@ mod tests {
         assert!(descriptor.capabilities.supports_unicast);
         assert!(!descriptor.capabilities.authenticated_link);
         assert!(!descriptor.capabilities.persistent_queue);
+    }
+
+    #[test]
+    fn rejects_oversized_inbound_datagrams() {
+        let mut receiver = LocalDatagramTransport::bind(loopback(), 4).unwrap();
+        let mut sender = LocalDatagramTransport::bind(loopback(), 16).unwrap();
+        let sender_addr = sender.local_addr().unwrap();
+        let receiver_addr = receiver.local_addr().unwrap();
+        receiver.register_peer(1, sender_addr).unwrap();
+        sender.register_peer(2, receiver_addr).unwrap();
+
+        sender.send_frame(2, b"12345").unwrap();
+
+        assert_eq!(
+            receiver.recv_frame(),
+            Err(TransportError::FrameTooLarge {
+                actual: 5,
+                maximum: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn silently_discards_datagrams_from_unregistered_sources() {
+        let mut receiver = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let mut sender = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        sender.register_peer(2, receiver.local_addr().unwrap()).unwrap();
+        sender.send_frame(2, b"untrusted").unwrap();
+
+        assert_eq!(receiver.recv_frame().unwrap(), None);
+        assert!(receiver.peers().is_empty());
+    }
+
+    #[test]
+    fn re_registering_the_same_peer_address_is_idempotent() {
+        let mut transport = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let peer = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let address = peer.local_addr().unwrap();
+        transport.register_peer(4, address).unwrap();
+        transport.register_peer(4, address).unwrap();
+        assert_eq!(transport.peers(), vec![4]);
     }
 
     #[test]
