@@ -255,10 +255,12 @@ impl Mesh {
                 );
                 let frame = &event[9..];
                 if frame.len() > transport.max_frame_len() {
+                    let actual = frame.len();
+                    let maximum = transport.max_frame_len();
                     failed_events.push(event);
                     send_error.get_or_insert(TransportError::FrameTooLarge {
-                        actual: frame.len(),
-                        maximum: transport.max_frame_len(),
+                        actual,
+                        maximum,
                     });
                     continue;
                 }
