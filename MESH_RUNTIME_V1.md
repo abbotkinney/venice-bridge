@@ -26,7 +26,7 @@ Peer handles are transport-local integers. They are not Venice node IDs, credent
 The host drives the runtime:
 
 1. Call `pump()` regularly to synchronize configured peers, send queued events, and ingest ready datagrams.
-2. On a successful pump, drain `pop_delivered()` until it returns `None`.
+2. After every pump attempt, drain `pop_delivered()` until it returns `None`, including when `pump()` returns an error. A failed pump can still have made partial progress and ingested inbound frames before reporting a send error.
 3. Hand received frames to a bounded application-owned queue and apply the application's own validation, authentication, authorization, and persistence rules.
 4. Call `publish_frame()` to submit a complete, structurally parseable Venice mesh frame.
 5. Use `register_peer()` and `remove_peer()` when the configured local peer set changes. The mesh reflects those changes on the next `pump()`.
@@ -40,7 +40,7 @@ The runtime does not impose a polling interval. The host must choose a bounded c
 - `pump()` counts frames moved by the local mesh/transport path; it is not a remote delivery receipt.
 - `pop_delivered()` means the mesh accepted a newly received frame through its parse/deduplication path. It does not mean the application processed or durably stored it.
 - Stored-frame access reflects the existing best-effort file store. The current store API does not return write errors from `put()`; do not label this as verified durable custody.
-- If a transport send fails, the mesh pump puts that event back into its outgoing queue, continues attempting other queued peers, drains ready inbound frames, and then returns the first error. Failed events are retried on the next host-driven pump. The host should avoid a tight retry loop and retry after the underlying link is restored.
+- If a transport send fails, the mesh pump puts that event back into its outgoing queue, continues attempting other queued peers, drains ready inbound frames, and then returns the first error. Failed events are retried on the next host-driven pump. Because inbound frames may have been accepted before the error is returned, the host must drain `pop_delivered()` after failed pump calls too. The host should avoid a tight retry loop and retry after the underlying link is restored.
 - Runtime stats count frame transfers only for pump calls that complete successfully; `pump_errors` records failed pump calls. A failed call may still have made partial progress, which is deliberately not reported as an exact count.
 
 ## Frame and security boundary
