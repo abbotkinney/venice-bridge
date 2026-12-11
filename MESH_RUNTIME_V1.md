@@ -67,4 +67,4 @@ The following are intentionally not implemented by this library layer:
 - process health endpoints, metrics export, or graceful signal handling;
 - authenticated peer enrollment, encryption, or delivery receipts.
 
-The next host-process milestone must define the application IPC contract and queue/backpressure policy before wiring a daemon around this library. The existing `bridge_api` health process is not automatically connected to this runtime.
+The proposed next-process contract, including IPC framing, socket authorization, bounded queues, backpressure, lifecycle, and acceptance gates, is documented in [`MESH_HOST_V1.md`](MESH_HOST_V1.md). That document is a design contract only; no host daemon or socket listener is implemented yet. The existing `bridge_api` health process is not automatically connected to this runtime.
