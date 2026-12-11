@@ -89,6 +89,23 @@ impl MeshRuntime {
         self.transport.descriptor()
     }
 
+    /// Add or update an explicitly configured peer. The mesh observes the
+    /// change on the next call to `pump` and performs its normal peer-up sync.
+    pub fn register_peer(
+        &mut self,
+        peer_id: u64,
+        address: SocketAddr,
+    ) -> Result<(), RuntimeError> {
+        self.transport.register_peer(peer_id, address)?;
+        Ok(())
+    }
+
+    /// Remove a configured peer. The mesh observes the departure on the next
+    /// call to `pump` and clears its connected-peer state.
+    pub fn remove_peer(&mut self, peer_id: u64) -> bool {
+        self.transport.remove_peer(peer_id)
+    }
+
     /// Submit one complete application frame to the mesh.
     ///
     /// The mesh validates frame structure and owns deduplication, relay, and
@@ -163,6 +180,46 @@ mod tests {
         assert_eq!(runtime.descriptor().adapter_id, "venice.local-udp");
         assert!(runtime.connected_peers().is_empty());
         drop(runtime);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn peer_allowlist_can_be_updated_and_mesh_state_tracks_removal() {
+        let dir = temp_dir();
+        let mut runtime = MeshRuntime::open(loopback(), 4096, &dir, &[]).unwrap();
+        let remote = std::net::UdpSocket::bind(loopback()).unwrap();
+        let remote_addr = remote.local_addr().unwrap();
+
+        runtime.register_peer(42, remote_addr).unwrap();
+        runtime.pump().unwrap();
+        assert_eq!(runtime.connected_peers(), vec![42]);
+
+        assert!(runtime.remove_peer(42));
+        runtime.pump().unwrap();
+        assert!(runtime.connected_peers().is_empty());
+        assert!(!runtime.remove_peer(42));
+
+        drop(remote);
+        drop(runtime);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stored_application_frame_survives_runtime_reopen() {
+        let dir = temp_dir();
+        let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 9, 0, b"persistent runtime");
+        {
+            let mut runtime = MeshRuntime::open(loopback(), 4096, &dir, &[]).unwrap();
+            runtime.publish_frame(&frame).unwrap();
+            assert!(runtime.stored_ids(10).contains(&((0xAABBCCDDu64 << 24) | 9)));
+        }
+        {
+            let runtime = MeshRuntime::open(loopback(), 4096, &dir, &[]).unwrap();
+            assert_eq!(
+                runtime.stored_frame((0xAABBCCDDu64 << 24) | 9),
+                Some(frame)
+            );
+        }
         let _ = fs::remove_dir_all(dir);
     }
 
