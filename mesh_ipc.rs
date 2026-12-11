@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_reader_handles_fragmented_input_and_rejects_truncation() {
+    fn stream_reader_reads_complete_frames_and_rejects_truncation() {
         let frame = IpcFrame::new(MessageKind::FramePublish, 42, b"mesh-frame".to_vec());
         let encoded = encode(&frame).unwrap();
         let mut cursor = io::Cursor::new(encoded.clone());
@@ -339,6 +339,31 @@ mod tests {
 
         let mut truncated = io::Cursor::new(&encoded[..encoded.len() - 1]);
         assert!(matches!(read_frame(&mut truncated), Err(IpcError::Io(_))));
+    }
+
+    #[test]
+    fn rejects_oversized_payload_length_before_payload_allocation() {
+        let mut header = Vec::from(MAGIC);
+        header.push(VERSION);
+        header.push(MessageKind::FramePublish as u8);
+        header.extend_from_slice(&0u16.to_be_bytes());
+        header.extend_from_slice(&7u64.to_be_bytes());
+        header.extend_from_slice(&((MAX_PAYLOAD_LEN as u32) + 1).to_be_bytes());
+
+        assert!(matches!(
+            decode(&header),
+            Err(IpcError::PayloadTooLarge(length)) if length == MAX_PAYLOAD_LEN + 1
+        ));
+        let mut cursor = io::Cursor::new(header.clone());
+        assert!(matches!(
+            read_frame(&mut cursor),
+            Err(IpcError::PayloadTooLarge(length)) if length == MAX_PAYLOAD_LEN + 1
+        ));
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.feed(&header),
+            Err(IpcError::PayloadTooLarge(length)) if length == MAX_PAYLOAD_LEN + 1
+        ));
     }
 
     #[test]
