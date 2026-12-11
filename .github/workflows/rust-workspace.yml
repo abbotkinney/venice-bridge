@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - feature/local-udp-transport-v1
+      - feature/mesh-runtime-core-v1
       - feature/adapter-contract-v1-clean
       - rebuild/venice-workspace-1.0
   pull_request:
     branches:
+      - feature/local-udp-transport-v1
       - feature/adapter-contract-v1-clean
       - rebuild/venice-workspace-1.0
   workflow_dispatch:
