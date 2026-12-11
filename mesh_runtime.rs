@@ -287,6 +287,7 @@ mod tests {
         let addr_c = socket_c.local_addr().unwrap();
         drop(socket_a);
         drop(socket_b);
+        drop(socket_c);
 
         let mut a = MeshRuntime::open(
             addr_a,
