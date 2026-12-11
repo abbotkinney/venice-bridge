@@ -814,4 +814,140 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"keep");
         fs::remove_dir_all(&directory).unwrap();
     }
+
+    #[test]
+    fn two_clients_publish_relay_receive_and_slow_subscriber_is_disconnected() {
+        use crate::mesh::{build, T_SOS};
+        use crate::mesh_runtime::MeshRuntime;
+
+        let directory = std::env::temp_dir()
+            .join(format!("venice-mesh-host-multi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+
+        let host_udp_reservation = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let host_udp_addr = host_udp_reservation.local_addr().unwrap();
+        drop(host_udp_reservation);
+        let remote_udp_reservation = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let remote_udp_addr = remote_udp_reservation.local_addr().unwrap();
+        drop(remote_udp_reservation);
+
+        let socket_path = directory.join("mesh.sock");
+        let config = Config {
+            socket_path: socket_path.clone(),
+            data_dir: directory.join("host-data"),
+            udp_bind: host_udp_addr,
+            max_frame_len: MAX_FRAME_LEN_DEFAULT,
+            peers: vec![(2, remote_udp_addr)],
+            allowed_uids: vec![unsafe { geteuid() }],
+            allowed_gids: Vec::new(),
+            shutdown_drain: Duration::from_millis(100),
+        };
+        let mut host = Host::bind(config).unwrap();
+        let mut remote = MeshRuntime::open(
+            remote_udp_addr,
+            MAX_FRAME_LEN_DEFAULT,
+            &directory.join("remote-data"),
+            &[(1, host_udp_addr)],
+        ).unwrap();
+
+        // Establish both configured peer handles before exercising application traffic.
+        host.runtime.pump().unwrap();
+        remote.pump().unwrap();
+        host.runtime.pump().unwrap();
+
+        let mut publisher = UnixStream::connect(&socket_path).unwrap();
+        let mut subscriber = UnixStream::connect(&socket_path).unwrap();
+        publisher.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        subscriber.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        host.accept_clients();
+        assert_eq!(host.clients.len(), 2);
+
+        subscriber.write_all(&encode(&IpcFrame::new(
+            MessageKind::Subscribe, 200, Vec::new(),
+        )).unwrap()).unwrap();
+        let published = build(
+            T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 0x501, 0, b"publisher-to-mesh",
+        );
+        publisher.write_all(&encode(&IpcFrame::new(
+            MessageKind::FramePublish, 201, published.clone(),
+        )).unwrap()).unwrap();
+
+        host.service_clients();
+        host.process_ingress();
+        host.flush_clients();
+        assert_eq!(host.publish_accepted, 1);
+        host.last_pump = Instant::now() - PUMP_INTERVAL;
+        host.pump_runtime();
+        remote.pump().unwrap();
+        assert_eq!(remote.pop_delivered(), Some(published));
+
+        // A distinct remote frame traverses the reverse UDP path and fans out
+        // to the subscribed local IPC client.
+        let reply = build(
+            T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 0x502, 0, b"remote-to-subscriber",
+        );
+        remote.publish_frame(&reply).unwrap();
+        remote.pump().unwrap();
+        host.last_pump = Instant::now() - PUMP_INTERVAL;
+        host.pump_runtime();
+        host.fanout_delivered();
+        host.flush_clients();
+
+        let publisher_ack = venice_rust_bus::mesh_ipc::read_frame(&mut publisher).unwrap();
+        assert_eq!(publisher_ack.kind, MessageKind::PublishAck);
+        assert_eq!(publisher_ack.request_id, 201);
+        let subscribe_ack = venice_rust_bus::mesh_ipc::read_frame(&mut subscriber).unwrap();
+        assert_eq!(subscribe_ack.kind, MessageKind::Status);
+        assert_eq!(subscribe_ack.request_id, 200);
+        let delivery = venice_rust_bus::mesh_ipc::read_frame(&mut subscriber).unwrap();
+        assert_eq!(delivery.kind, MessageKind::FrameDelivered);
+        assert_eq!(delivery.payload, reply);
+
+        // Fill the subscriber's bounded outbox. The next delivery must remove
+        // the slow client rather than silently dropping an event.
+        let subscriber_id = *host.clients.iter()
+            .find(|(_, client)| client.subscribed)
+            .map(|(id, _)| id).unwrap();
+        {
+            let client = host.clients.get_mut(&subscriber_id).unwrap();
+            for request_id in 0..CLIENT_EGRESS_MAX_FRAMES as u64 {
+                client.enqueue(IpcFrame::new(MessageKind::Status, request_id, Vec::new())).unwrap();
+            }
+        }
+        let second_reply = build(
+            T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 0x503, 0, b"slow subscriber test",
+        );
+        remote.publish_frame(&second_reply).unwrap();
+        remote.pump().unwrap();
+        host.last_pump = Instant::now() - PUMP_INTERVAL;
+        host.pump_runtime();
+        host.fanout_delivered();
+        assert!(!host.clients.contains_key(&subscriber_id));
+        assert_eq!(host.slow_disconnects, 1);
+
+        // A publish already in ingress at shutdown is processed within the
+        // bounded drain window and retained locally; this is not a remote ACK.
+        let shutdown_frame = build(
+            T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 0x504, 0, b"shutdown-drain",
+        );
+        host.ingress_bytes += shutdown_frame.len();
+        host.ingress.push_back(PendingPublish {
+            client_id: 9999,
+            request_id: 900,
+            payload: shutdown_frame.clone(),
+        });
+        host.shutdown();
+        assert!(host.ingress.is_empty());
+        assert_eq!(host.publish_accepted, 2);
+        assert_eq!(
+            host.runtime.stored_frame((0xAABBCCDDu64 << 24) | 0x504),
+            Some(shutdown_frame),
+        );
+
+        drop(remote);
+        drop(host);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
 }
