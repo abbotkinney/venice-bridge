@@ -585,7 +585,18 @@ impl Host {
         }
         let _ = self.runtime.pump();
         self.fanout_delivered();
-        self.flush_clients();
+        // Repeatedly service nonblocking writes while the original shutdown
+        // deadline remains. A blocked client cannot extend shutdown forever.
+        loop {
+            self.flush_clients();
+            let pending_writes = self.clients.values().any(|client| {
+                !client.outbox.is_empty() || !client.write_queue.is_empty()
+            });
+            if !pending_writes || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
         self.clients.clear();
         let _ = fs::remove_file(&self.config.socket_path);
         eprintln!("venice-mesh-host stopped; no remote-delivery guarantee implied");
@@ -645,6 +656,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signal_handler_records_shutdown_reason_and_stops_run_loop() {
+        RUNNING.store(true, Ordering::SeqCst);
+        SHUTDOWN_SIGNAL.store(0, Ordering::SeqCst);
+        signal_handler(SIGTERM);
+        assert!(!RUNNING.load(Ordering::SeqCst));
+        assert_eq!(SHUTDOWN_SIGNAL.load(Ordering::SeqCst), SIGTERM);
+        // Restore process-global test state for other tests in this binary.
+        SHUTDOWN_SIGNAL.store(0, Ordering::SeqCst);
+        RUNNING.store(true, Ordering::SeqCst);
+    }
 
     #[test]
     fn host_accepts_authorized_client_and_answers_status_request() {
