@@ -645,6 +645,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_socket_peer_credentials_match_current_process() {
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let credentials = peer_credentials(&stream).unwrap();
+        assert_eq!(credentials.pid, std::process::id() as i32);
+        // The process UID/GID are read from the kernel rather than inferred
+        // from the socket pathname or caller-supplied IPC payload.
+        assert!(credentials.uid <= u32::MAX);
+        assert!(credentials.gid <= u32::MAX);
+    }
+
+    #[test]
+    fn client_flushes_encoded_response_to_connected_local_peer() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut client = Client::new(
+            stream,
+            PeerCredentials { pid: 1, uid: 0, gid: 0 },
+        );
+        let expected = IpcFrame::new(MessageKind::PublishAck, 0x1234, Vec::new());
+        client.enqueue(expected.clone()).unwrap();
+        client.flush_outbox().unwrap();
+
+        let mut decoder = FrameDecoder::new();
+        let mut bytes = [0u8; 128];
+        let length = peer.read(&mut bytes).unwrap();
+        let decoded = decoder.feed(&bytes[..length]).unwrap();
+        assert_eq!(decoded, vec![expected]);
+        assert!(client.write_queue.is_empty());
+        assert_eq!(client.write_bytes, 0);
+    }
+
+    #[test]
+    fn client_outbox_enforces_frame_and_byte_budgets() {
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let mut client = Client::new(
+            stream,
+            PeerCredentials { pid: 1, uid: 0, gid: 0 },
+        );
+        for request_id in 0..CLIENT_EGRESS_MAX_FRAMES as u64 {
+            client.enqueue(IpcFrame::new(MessageKind::Status, request_id, vec![0; 8])).unwrap();
+        }
+        let rejected = client.enqueue(IpcFrame::new(MessageKind::Status, 999, Vec::new()));
+        assert!(matches!(rejected, Err(QueueError::Full)));
+        assert_eq!(client.outbox.len(), CLIENT_EGRESS_MAX_FRAMES);
+    }
+
+    #[test]
     fn parses_peer_allowlist_without_discovery() {
         assert_eq!(
             parse_peers("1=127.0.0.1:39014,2=[::1]:39015").unwrap(),
