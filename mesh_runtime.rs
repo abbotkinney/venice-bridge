@@ -52,7 +52,10 @@ impl From<TransportError> for RuntimeError {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RuntimeStats {
     pub publish_accepted: u64,
+    /// Frames counted by completed successful pump calls only.
     pub transport_frames_moved: u64,
+    /// Pump calls that returned an error; partial progress is not counted above.
+    pub pump_errors: u64,
     pub app_frames_dequeued: u64,
 }
 
@@ -148,10 +151,17 @@ impl MeshRuntime {
     /// Advance peer lifecycle, transmit queued mesh events, and ingest ready
     /// datagrams. A successful send remains local socket acceptance only.
     pub fn pump(&mut self) -> Result<usize, RuntimeError> {
-        let moved = self.mesh.pump_transport(&mut self.transport)?;
-        self.stats.transport_frames_moved =
-            self.stats.transport_frames_moved.saturating_add(moved as u64);
-        Ok(moved)
+        match self.mesh.pump_transport(&mut self.transport) {
+            Ok(moved) => {
+                self.stats.transport_frames_moved =
+                    self.stats.transport_frames_moved.saturating_add(moved as u64);
+                Ok(moved)
+            }
+            Err(error) => {
+                self.stats.pump_errors = self.stats.pump_errors.saturating_add(1);
+                Err(RuntimeError::Transport(error))
+            }
+        }
     }
 
     /// Pop one newly received application frame accepted by the mesh's
@@ -285,6 +295,7 @@ mod tests {
         a.publish_frame(&frame).unwrap();
         assert!(a.remove_peer(2));
         assert!(a.pump().is_err());
+        assert_eq!(a.stats().pump_errors, 1);
 
         a.register_peer(2, addr_b).unwrap();
         a.pump().unwrap();
