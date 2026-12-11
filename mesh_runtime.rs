@@ -191,6 +191,10 @@ mod tests {
         let mut a = MeshRuntime::open(addr_a, 16 * 1024, &dir_a, &[(2, addr_b)]).unwrap();
         let mut b = MeshRuntime::open(addr_b, 16 * 1024, &dir_b, &[(1, addr_a)]).unwrap();
 
+        // First poll establishes the configured transport peers in Mesh.
+        a.pump().unwrap();
+        b.pump().unwrap();
+
         let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 7, 0, b"runtime test");
         a.publish_frame(&frame).unwrap();
         a.pump().unwrap();
