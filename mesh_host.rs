@@ -29,6 +29,10 @@ const INGRESS_MAX_FRAMES: usize = 128;
 const INGRESS_MAX_BYTES: usize = 8 * 1024 * 1024;
 const CLIENT_EGRESS_MAX_FRAMES: usize = 64;
 const CLIENT_EGRESS_MAX_BYTES: usize = 4 * 1024 * 1024;
+const CLIENT_PENDING_HIGH_WATER: usize = 16;
+const CLIENT_PENDING_LOW_WATER: usize = 8;
+const INGRESS_BYTE_HIGH_WATER: usize = 6 * 1024 * 1024;
+const INGRESS_BYTE_LOW_WATER: usize = 4 * 1024 * 1024;
 const READ_CHUNK: usize = 8192;
 const MAX_READS_PER_CLIENT_PER_TICK: usize = 4;
 const MAX_INGRESS_PER_TICK: usize = 32;
@@ -173,6 +177,8 @@ struct Client {
     outbox: BoundedFrameQueue,
     write_queue: VecDeque<(Vec<u8>, usize)>,
     write_bytes: usize,
+    pending_publishes: usize,
+    read_paused: bool,
 }
 
 impl Client {
@@ -184,10 +190,17 @@ impl Client {
             outbox: BoundedFrameQueue::new(CLIENT_EGRESS_MAX_FRAMES, CLIENT_EGRESS_MAX_BYTES),
             write_queue: VecDeque::new(),
             write_bytes: 0,
+            pending_publishes: 0,
+            read_paused: false,
         }
     }
 
     fn enqueue(&mut self, frame: IpcFrame) -> Result<(), QueueError> {
+        if self.outbox.len().saturating_add(self.write_queue.len()) >= CLIENT_EGRESS_MAX_FRAMES
+            || self.outbox.queued_bytes().saturating_add(self.write_bytes).saturating_add(frame.encoded_len()) > CLIENT_EGRESS_MAX_BYTES
+        {
+            return Err(QueueError::Full);
+        }
         self.outbox.try_push(frame).map_err(|(error, _frame)| error)
     }
 
@@ -248,6 +261,7 @@ struct Host {
     busy_rejected: u64,
     delivered: u64,
     slow_disconnects: u64,
+    ingress_read_paused: bool,
 }
 
 impl Host {
@@ -274,7 +288,7 @@ impl Host {
             ingress: VecDeque::new(), ingress_bytes: 0, started: Instant::now(),
             last_pump: Instant::now(), pump_errors: 0, pump_successes: 0,
             publish_accepted: 0, publish_rejected: 0, busy_rejected: 0,
-            delivered: 0, slow_disconnects: 0,
+            delivered: 0, slow_disconnects: 0, ingress_read_paused: false,
         })
     }
 
@@ -330,6 +344,13 @@ impl Host {
     }
 
     fn service_clients(&mut self) {
+        if self.ingress.len() >= INGRESS_MAX_FRAMES || self.ingress_bytes >= INGRESS_BYTE_HIGH_WATER {
+            self.ingress_read_paused = true;
+        } else if self.ingress.len() <= INGRESS_MAX_FRAMES / 2
+            && self.ingress_bytes <= INGRESS_BYTE_LOW_WATER
+        {
+            self.ingress_read_paused = false;
+        }
         let ids: Vec<u64> = self.clients.keys().copied().collect();
         let mut disconnected = Vec::new();
         let mut pending = Vec::new();
@@ -337,6 +358,9 @@ impl Host {
 
         for id in ids {
             let Some(client) = self.clients.get_mut(&id) else { continue };
+            if self.ingress_read_paused || client.read_paused {
+                continue;
+            }
             let mut failed = false;
             for _ in 0..MAX_READS_PER_CLIENT_PER_TICK {
                 let mut chunk = [0u8; READ_CHUNK];
@@ -360,6 +384,11 @@ impl Host {
                                         }
                                     }
                                     MessageKind::FramePublish => {
+                                        if client.pending_publishes >= CLIENT_PENDING_HIGH_WATER {
+                                            client.read_paused = true;
+                                            let _ = client.enqueue(error_frame(frame.request_id, "BUSY"));
+                                            continue;
+                                        }
                                         if frame.payload.is_empty() {
                                             let _ = client.enqueue(error_frame(frame.request_id, "BAD_FRAME"));
                                             continue;
@@ -372,6 +401,10 @@ impl Host {
                                             continue;
                                         }
                                         self.ingress_bytes += frame.payload.len();
+                                        client.pending_publishes = client.pending_publishes.saturating_add(1);
+                                        if client.pending_publishes >= CLIENT_PENDING_HIGH_WATER {
+                                            client.read_paused = true;
+                                        }
                                         pending.push(PendingPublish {
                                             client_id: id,
                                             request_id: frame.request_id,
@@ -422,7 +455,13 @@ impl Host {
                 }
             };
             let response_failed = match self.clients.get_mut(&item.client_id) {
-                Some(client) => client.enqueue(response).is_err(),
+                Some(client) => {
+                    client.pending_publishes = client.pending_publishes.saturating_sub(1);
+                    if client.pending_publishes <= CLIENT_PENDING_LOW_WATER {
+                        client.read_paused = false;
+                    }
+                    client.enqueue(response).is_err()
+                }
                 None => false,
             };
             if response_failed {
