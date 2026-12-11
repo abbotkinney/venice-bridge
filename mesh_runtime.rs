@@ -139,23 +139,6 @@ impl<T: Transport> MeshRuntime<T> {
         self.transport.max_frame_len()
     }
 
-    /// Add or update an explicitly configured peer. The mesh observes the
-    /// change on the next call to `pump` and performs its normal peer-up sync.
-    pub fn register_peer(
-        &mut self,
-        peer_id: u64,
-        address: SocketAddr,
-    ) -> Result<(), RuntimeError> {
-        self.transport.register_peer(peer_id, address)?;
-        Ok(())
-    }
-
-    /// Remove a configured peer. The mesh observes the departure on the next
-    /// call to `pump` and clears its connected-peer state.
-    pub fn remove_peer(&mut self, peer_id: u64) -> bool {
-        self.transport.remove_peer(peer_id)
-    }
-
     /// Submit one complete application frame to the mesh.
     ///
     /// The mesh validates frame structure and owns deduplication, relay, and
@@ -229,6 +212,34 @@ mod tests {
     fn temp_dir() -> std::path::PathBuf {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("venice-runtime-{nonce}"))
+    }
+
+    #[test]
+    fn generic_runtime_uses_existing_transport_contract_without_udp_assumptions() {
+        use crate::memory_transport::MemoryNetwork;
+
+        let network = MemoryNetwork::new(16 * 1024);
+        let endpoint_a = network.endpoint(101);
+        let endpoint_b = network.endpoint(202);
+        network.connect(101, 202);
+        let dir_a = temp_dir();
+        let dir_b = temp_dir();
+        let mut a = MeshRuntime::from_transport(endpoint_a, &dir_a).unwrap();
+        let mut b = MeshRuntime::from_transport(endpoint_b, &dir_b).unwrap();
+
+        a.pump().unwrap();
+        b.pump().unwrap();
+        let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 21, 0, b"generic adapter path");
+        a.publish_frame(&frame).unwrap();
+        a.pump().unwrap();
+        b.pump().unwrap();
+        assert_eq!(b.pop_delivered(), Some(frame));
+        assert_eq!(a.descriptor().adapter_id, "venice.memory");
+
+        drop(a);
+        drop(b);
+        let _ = fs::remove_dir_all(dir_a);
+        let _ = fs::remove_dir_all(dir_b);
     }
 
     #[test]
