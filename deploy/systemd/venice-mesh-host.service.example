@@ -1,0 +1,35 @@
+# Manual-install systemd example for venice-mesh-host.
+# Create the venice-bridge user/group and environment file before enabling.
+[Unit]
+Description=Venice Bridge local mesh IPC host
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=venice-bridge
+Group=venice-bridge
+WorkingDirectory=/var/lib/venice-bridge
+Environment=VENICE_MESH_SOCKET=/run/venice-bridge/mesh.sock
+Environment=VENICE_MESH_DATA_DIR=/var/lib/venice-bridge/mesh-data
+Environment=VENICE_MESH_UDP_BIND=127.0.0.1:39013
+Environment=VENICE_MESH_ALLOWED_UIDS=0
+EnvironmentFile=-/etc/venice-bridge/mesh-host.env
+ExecStart=/usr/local/bin/venice-mesh-host
+Restart=on-failure
+RestartSec=2
+UMask=0007
+RuntimeDirectory=venice-bridge
+RuntimeDirectoryMode=0750
+StateDirectory=venice-bridge
+StateDirectoryMode=0750
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/run/venice-bridge /var/lib/venice-bridge
+
+[Install]
+WantedBy=multi-user.target
