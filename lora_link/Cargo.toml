@@ -1,0 +1,12 @@
+[package]
+name = "venice-lora-link"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Venice Bridge LoRa state machines with the RP13E R-LINK adapter boundary"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+rlink-core = { git = "https://github.com/abbotkinney/rp13e", branch = "feat/rlink-foundation", package = "rlink-core" }
