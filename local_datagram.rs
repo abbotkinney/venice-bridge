@@ -23,6 +23,7 @@ const MAX_UDP_PAYLOAD: usize = 65_507;
 pub struct LocalDatagramTransport {
     socket: UdpSocket,
     max_frame_len: usize,
+    rx_buffer: Vec<u8>,
     peers_by_id: BTreeMap<PeerId, SocketAddr>,
     ids_by_addr: BTreeMap<SocketAddr, PeerId>,
 }
@@ -46,6 +47,7 @@ impl LocalDatagramTransport {
         Ok(Self {
             socket,
             max_frame_len,
+            rx_buffer: vec![0_u8; max_frame_len + 1],
             peers_by_id: BTreeMap::new(),
             ids_by_addr: BTreeMap::new(),
         })
@@ -140,26 +142,32 @@ impl Transport for LocalDatagramTransport {
     /// A max+1 receive buffer detects oversized frames without allocating an
     /// unbounded buffer from untrusted network input.
     fn recv_frame(&mut self) -> Result<Option<ReceivedFrame>, TransportError> {
-        let mut buffer = vec![0_u8; self.max_frame_len + 1];
-        match self.socket.recv_from(&mut buffer) {
-            Ok((length, address)) => {
-                let Some(peer) = self.ids_by_addr.get(&address).copied() else {
+        loop {
+            let (length, address) = match self.socket.recv_from(&mut self.rx_buffer) {
+                Ok(result) => result,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     return Ok(None);
-                };
-                if length > self.max_frame_len {
-                    return Err(TransportError::FrameTooLarge {
-                        actual: length,
-                        maximum: self.max_frame_len,
-                    });
                 }
-                buffer.truncate(length);
-                Ok(Some(ReceivedFrame {
-                    peer,
-                    bytes: buffer,
-                }))
+                Err(error) => return Err(map_io_error(error)),
+            };
+
+            // Unknown UDP sources are discarded. Keep draining the socket so
+            // one unregistered datagram cannot hide a queued authorized frame.
+            let Some(peer) = self.ids_by_addr.get(&address).copied() else {
+                continue;
+            };
+
+            if length > self.max_frame_len {
+                return Err(TransportError::FrameTooLarge {
+                    actual: length,
+                    maximum: self.max_frame_len,
+                });
             }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(map_io_error(error)),
+
+            return Ok(Some(ReceivedFrame {
+                peer,
+                bytes: self.rx_buffer[..length].to_vec(),
+            }));
         }
     }
 
@@ -279,6 +287,30 @@ mod tests {
 
         assert_eq!(receiver.recv_frame().unwrap(), None);
         assert!(receiver.peers().is_empty());
+    }
+
+    #[test]
+    fn drains_unknown_sources_before_returning_a_registered_frame() {
+        let mut receiver = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let mut unknown_sender = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let mut known_sender = LocalDatagramTransport::bind(loopback(), 128).unwrap();
+        let receiver_addr = receiver.local_addr().unwrap();
+        let known_addr = known_sender.local_addr().unwrap();
+
+        receiver.register_peer(7, known_addr).unwrap();
+        unknown_sender.register_peer(8, receiver_addr).unwrap();
+        known_sender.register_peer(9, receiver_addr).unwrap();
+
+        unknown_sender.send_frame(8, b"drop this").unwrap();
+        known_sender.send_frame(9, b"deliver this").unwrap();
+
+        assert_eq!(
+            receiver.recv_frame().unwrap(),
+            Some(ReceivedFrame {
+                peer: 7,
+                bytes: b"deliver this".to_vec(),
+            })
+        );
     }
 
     #[test]
