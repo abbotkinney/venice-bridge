@@ -658,6 +658,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shutdown_egress_flush_stops_at_the_configured_deadline() {
+        let directory = std::env::temp_dir()
+            .join(format!("venice-mesh-host-flush-deadline-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let config = Config {
+            socket_path: directory.join("mesh.sock"),
+            data_dir: directory.join("data"),
+            udp_bind: "127.0.0.1:0".parse().unwrap(),
+            max_frame_len: MAX_FRAME_LEN_DEFAULT,
+            peers: Vec::new(),
+            allowed_uids: vec![unsafe { geteuid() }],
+            allowed_gids: Vec::new(),
+            shutdown_drain: Duration::from_millis(40),
+        };
+        let mut host = Host::bind(config).unwrap();
+        let (stream, _nonreading_peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut client = Client::new(
+            stream,
+            PeerCredentials { pid: 1, uid: 0, gid: 0 },
+        );
+        for request_id in 0..CLIENT_EGRESS_MAX_FRAMES as u64 {
+            client.enqueue(IpcFrame::new(
+                MessageKind::Status,
+                request_id,
+                vec![0xA5; 60_000],
+            )).unwrap();
+        }
+        host.clients.insert(1, client);
+
+        let started = Instant::now();
+        host.shutdown();
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_millis(30));
+        assert!(elapsed < Duration::from_millis(500), "shutdown took {elapsed:?}");
+        assert!(host.clients.is_empty());
+
+        drop(host);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
     fn signal_handler_records_shutdown_reason_and_stops_run_loop() {
         RUNNING.store(true, Ordering::SeqCst);
         SHUTDOWN_SIGNAL.store(0, Ordering::SeqCst);
