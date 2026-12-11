@@ -142,6 +142,9 @@ impl Transport for LocalDatagramTransport {
     /// A max+1 receive buffer detects oversized frames without allocating an
     /// unbounded buffer from untrusted network input.
     fn recv_frame(&mut self) -> Result<Option<ReceivedFrame>, TransportError> {
+        const MAX_UNKNOWN_SOURCES_PER_POLL: usize = 64;
+        let mut discarded = 0usize;
+
         loop {
             let (length, address) = match self.socket.recv_from(&mut self.rx_buffer) {
                 Ok(result) => result,
@@ -154,6 +157,10 @@ impl Transport for LocalDatagramTransport {
             // Unknown UDP sources are discarded. Keep draining the socket so
             // one unregistered datagram cannot hide a queued authorized frame.
             let Some(peer) = self.ids_by_addr.get(&address).copied() else {
+                discarded += 1;
+                if discarded >= MAX_UNKNOWN_SOURCES_PER_POLL {
+                    return Ok(None);
+                }
                 continue;
             };
 
