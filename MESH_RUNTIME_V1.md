@@ -60,11 +60,8 @@ Do not interpret an address allowlist as cryptographic authentication.
 
 The following are intentionally not implemented by this library layer:
 
-- a production daemon or service manager unit;
-- Unix-domain IPC or a public application API;
-- a standardized config-file format;
-- a bounded application ingress/egress queue;
-- process health endpoints, metrics export, or graceful signal handling;
-- authenticated peer enrollment, encryption, or delivery receipts.
+- a public application API or TCP listener;
+- a standardized config-file format (the host currently uses environment variables);
+- authenticated remote-peer enrollment, encryption, or delivery receipts.
 
-The proposed next-process contract, including IPC framing, socket authorization, bounded queues, backpressure, lifecycle, and acceptance gates, is documented in [`MESH_HOST_V1.md`](MESH_HOST_V1.md). That document is a design contract only; no host daemon or socket listener is implemented yet. The existing `bridge_api` health process is not automatically connected to this runtime.
+A separate Linux-only `venice-mesh-host` binary now implements the local Unix-domain IPC listener, `SO_PEERCRED` UID/GID checks, bounded ingress and per-client egress, backpressure, runtime pumping, delivery fan-out, status counters, and SIGINT/SIGTERM shutdown. Its implementation and acceptance gates are documented in [`MESH_HOST_V1.md`](MESH_HOST_V1.md). The binary is compiled as a workspace target but has not yet passed an executed build/test run, and it has not been installed or started. The existing `bridge_api` health process remains separate and is not automatically connected to this runtime.
