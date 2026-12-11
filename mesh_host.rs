@@ -58,6 +58,8 @@ extern "C" {
         value: *mut c_void,
         length: *mut u32,
     ) -> c_int;
+    fn geteuid() -> u32;
+    fn getegid() -> u32;
 }
 
 const SIGINT: c_int = 2;
@@ -649,10 +651,9 @@ mod tests {
         let (stream, _peer) = UnixStream::pair().unwrap();
         let credentials = peer_credentials(&stream).unwrap();
         assert_eq!(credentials.pid, std::process::id() as i32);
-        // The process UID/GID are read from the kernel rather than inferred
-        // from the socket pathname or caller-supplied IPC payload.
-        assert!(credentials.uid <= u32::MAX);
-        assert!(credentials.gid <= u32::MAX);
+        // Compare socket credentials with the kernel's effective credentials.
+        assert_eq!(credentials.uid, unsafe { geteuid() });
+        assert_eq!(credentials.gid, unsafe { getegid() });
     }
 
     #[test]
