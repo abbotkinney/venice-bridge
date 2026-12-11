@@ -34,7 +34,15 @@ impl fmt::Display for RuntimeError {
     }
 }
 
-impl std::error::Error for RuntimeError {}
+impl std::error::Error for RuntimeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transport(error) => Some(error),
+            Self::Io(error) => Some(error),
+            Self::InvalidFrame | Self::ControlFrameNotAllowed => None,
+        }
+    }
+}
 
 impl From<TransportError> for RuntimeError {
     fn from(error: TransportError) -> Self { Self::Transport(error) }
@@ -89,6 +97,16 @@ impl MeshRuntime {
         self.transport.descriptor()
     }
 
+    /// Peer handles configured on this local transport. These are not
+    /// authenticated Venice identities.
+    pub fn configured_peers(&self) -> Vec<u64> {
+        self.transport.peers()
+    }
+
+    pub fn max_frame_len(&self) -> usize {
+        self.transport.max_frame_len()
+    }
+
     /// Add or update an explicitly configured peer. The mesh observes the
     /// change on the next call to `pump` and performs its normal peer-up sync.
     pub fn register_peer(
@@ -136,8 +154,9 @@ impl MeshRuntime {
         Ok(moved)
     }
 
-    /// Pop one newly received application frame. The caller is responsible
-    /// for its own bounded application queue and durable processing policy.
+    /// Pop one newly received application frame accepted by the mesh's
+    /// deduplication/relay path. This is not proof of application processing
+    /// or durable custody by the receiving application.
     pub fn pop_delivered(&mut self) -> Option<Vec<u8>> {
         let frame = self.mesh.pop_delivered()?;
         self.stats.app_frames_dequeued = self.stats.app_frames_dequeued.saturating_add(1);
