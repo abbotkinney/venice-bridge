@@ -17,7 +17,7 @@ It does not own identity enrollment, cryptographic peer authentication, federati
 Initial host v1 is Linux-only and uses an `AF_UNIX` stream socket. It must not open a TCP listener.
 
 - Default socket path: `/run/venice-bridge/mesh.sock`; allow an explicit override for development/tests.
-- Create the parent directory with restrictive ownership and permissions.
+- Create the parent directory with restrictive ownership and permissions. After binding, the host records the socket's device/inode identity and removes the path at shutdown only if it still names that same socket; it leaves a replaced ordinary file or different socket untouched.
 - Socket mode: `0660`; service account owns it and a dedicated local group may connect.
 - The host verifies client credentials with Linux `SO_PEERCRED`; it authorizes by configured UID or the peer's primary GID. Supplementary group membership is not reported by `SO_PEERCRED`, so a client relying on a supplementary group must also be granted through an allowed UID or connect with the configured primary GID. Filesystem permissions alone are not the only check. The default allowed UID is root only; configure `VENICE_MESH_ALLOWED_UIDS` and/or `VENICE_MESH_ALLOWED_GIDS` for the intended local client.
 - Do not treat local UID/GID authorization as a Venice identity or as authorization to enroll remote peers.
