@@ -65,3 +65,37 @@ The following are intentionally not implemented by this library layer:
 - authenticated remote-peer enrollment, encryption, or delivery receipts.
 
 A separate Linux-only `venice-mesh-host` binary now implements the local Unix-domain IPC listener, `SO_PEERCRED` UID/GID checks, bounded ingress and per-client egress, backpressure, runtime pumping, delivery fan-out, status counters, and SIGINT/SIGTERM shutdown. Its implementation and acceptance gates are documented in [`MESH_HOST_V1.md`](MESH_HOST_V1.md). The binary is compiled as a workspace target but has not yet passed an executed build/test run, and it has not been installed or started. The existing `bridge_api` health process remains separate and is not automatically connected to this runtime.
+
+
+## Cross-repository adapter ownership and integration map
+
+The local Venice Mesh Runtime is one transport endpoint, not the universal hardware-adapter layer. Keep the following responsibilities separate:
+
+| Layer / workstream | Current implementation evidence | Responsibility |
+|---|---|---|
+| Venice Bridge PR #15 | Additive `Transport::descriptor()` contract and delivery-stage semantics | Generic transport contract used by the Venice mesh pump |
+| Venice Bridge PR #17 | `LocalDatagramTransport` | Explicitly configured, nonblocking UDP peers on a trusted local network |
+| Venice Bridge PR #18 | `MeshRuntime` plus Linux AF_UNIX IPC host | Local process integration, runtime pump, bounded publish/subscriber queues, status and shutdown |
+| Venice Bridge PR #16 | `MeshtasticRLinkAdapter` and `MeshCoreRLinkAdapter` over existing `lora_link` state machines | Bridge-specific wrappers that expose existing radio state machines to R-LINK boundaries; the platform BLE/GATT host still owns device I/O |
+| RP13E PR #13 | R-LINK transport-independent core and Reticulum/RNode native integration | Route selection, packet/gateway boundaries, delivery observations, Reticulum/RNode integration |
+| RP13E PR #16 | Universal Adapter Interface and native Meshtastic, MeshCore and KISS/AX.25 gateway services | Gateway inventory, normalized events, operator-authorized native send and gateway-side routing |
+| RP13E PR #23 | FAP1 application framing, LTS1 link segmentation and adapter conformance contract | Transport-independent payload framing and conformance; not a physical adapter or radio driver |
+
+### Avoid duplicate implementations
+
+- Do not add a second Meshtastic or MeshCore protocol client to PR #18. Reuse the existing native stack/state machine and the appropriate R-LINK gateway boundary.
+- Do not move Reticulum routing, KISS/AX.25 TNC handling, or gateway inventory into `MeshRuntime`. Those belong to the R-LINK gateway layer.
+- Keep `LocalDatagramTransport` as a useful local UDP adapter, not as a substitute for Wi-Fi mesh (802.11s), AREDN, BLE, USB serial, or LoRa.
+- Keep MAC/channel-access ownership, framing, retries and link ACK behavior in the native firmware, TNC, or protocol stack. A wrapper must report capabilities truthfully and must not introduce a second scheduler or retry loop.
+- Preserve delivery-stage distinctions: local API acceptance, local socket/driver acceptance, native link acknowledgement, remote application receipt, and durable custody are different events.
+- FAP1/LTS1 can be used above/below a concrete transport only after that adapter implements the declared boundary and passes its conformance tests. Their synthetic conformance tests do not prove a hardware integration.
+
+### Proposed adapters from the external design thread that are not evidenced as implemented here
+
+The following remain separate implementation work, not completed adapters in the PRs listed above: Android `UsbLoraBridge.kt`; browser WebUSB/WebHID bridge; ESP32-S3 BLE-HID firmware bridge; NFC/HCE discovery or shard exchange; USB Wi-Fi NIC management; 802.11s/BATMAN-adv and AREDN integration; and a general cross-transport multiplexer that selects among all these links.
+
+Before implementing one, identify its actual hardware/OS interface, host permissions and driver, native protocol stack, truthful MTU and delivery semantics, and ownership of link scheduling. Do not treat a sample filename or pseudocode from the design thread as an existing implementation.
+
+### Recommended integration direction
+
+Keep PR #18 narrowly focused on the local runtime/IPC host. The next cross-layer integration should be a separately scoped adapter host or gateway process that consumes the existing R-LINK boundary and exposes a controlled local interface to Venice applications. It should not fork the existing adapter contracts or make the mesh host responsible for radio drivers, discovery, identity, or federation.
