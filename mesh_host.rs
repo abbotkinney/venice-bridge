@@ -647,6 +647,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn host_accepts_authorized_client_and_answers_status_request() {
+        let directory = std::env::temp_dir()
+            .join(format!("venice-mesh-host-e2e-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let socket_path = directory.join("mesh.sock");
+        let data_dir = directory.join("data");
+        let config = Config {
+            socket_path: socket_path.clone(),
+            data_dir,
+            udp_bind: "127.0.0.1:0".parse().unwrap(),
+            max_frame_len: MAX_FRAME_LEN_DEFAULT,
+            peers: Vec::new(),
+            allowed_uids: vec![unsafe { geteuid() }],
+            allowed_gids: Vec::new(),
+            shutdown_drain: Duration::from_millis(50),
+        };
+
+        let mut host = Host::bind(config).unwrap();
+        let mut client = UnixStream::connect(&socket_path).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        host.accept_clients();
+        assert_eq!(host.clients.len(), 1);
+
+        let request = IpcFrame::new(MessageKind::StatusGet, 77, Vec::new());
+        client.write_all(&encode(&request).unwrap()).unwrap();
+        host.service_clients();
+        host.flush_clients();
+
+        let response = venice_rust_bus::mesh_ipc::read_frame(&mut client).unwrap();
+        assert_eq!(response.kind, MessageKind::Status);
+        assert_eq!(response.request_id, 77);
+        let status = String::from_utf8(response.payload).unwrap();
+        assert!(status.contains("ready=true"));
+        assert!(status.contains("clients=1"));
+
+        host.shutdown();
+        drop(host);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
     fn local_socket_peer_credentials_match_current_process() {
         let (stream, _peer) = UnixStream::pair().unwrap();
         let credentials = peer_credentials(&stream).unwrap();
