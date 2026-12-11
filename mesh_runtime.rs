@@ -178,16 +178,13 @@ mod tests {
     fn two_runtime_instances_exchange_mesh_events() {
         let dir_a = temp_dir();
         let dir_b = temp_dir();
-        let mut a = MeshRuntime::open(loopback(), 16 * 1024, &dir_a, &[]).unwrap();
-        let mut b = MeshRuntime::open(loopback(), 16 * 1024, &dir_b, &[]).unwrap();
-        let addr_a = a.local_addr().unwrap();
-        let addr_b = b.local_addr().unwrap();
-
-        // Runtime peer maps are fixed at open; create fresh instances with
-        // each other's actual loopback addresses.
-        drop(a);
-        drop(b);
-        let mut a = MeshRuntime::open(loopback(), 16 * 1024, &dir_a, &[(2, addr_b)]).unwrap();
+        fn reserve_loopback_addr() -> SocketAddr {
+            let socket = std::net::UdpSocket::bind(loopback()).unwrap();
+            socket.local_addr().unwrap()
+        }
+        let addr_a = reserve_loopback_addr();
+        let addr_b = reserve_loopback_addr();
+        let mut a = MeshRuntime::open(addr_a, 16 * 1024, &dir_a, &[(2, addr_b)]).unwrap();
         let mut b = MeshRuntime::open(addr_b, 16 * 1024, &dir_b, &[(1, addr_a)]).unwrap();
 
         let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 7, 0, b"runtime test");
