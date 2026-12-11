@@ -408,7 +408,10 @@ impl Host {
                                             || self.ingress_bytes.saturating_add(frame.payload.len()) > INGRESS_MAX_BYTES
                                         {
                                             self.busy_rejected = self.busy_rejected.saturating_add(1);
-                                            let _ = client.enqueue(error_frame(frame.request_id, "BUSY"));
+                                            if client.enqueue(error_frame(frame.request_id, "BUSY")).is_err() {
+                                                failed = true;
+                                                break;
+                                            }
                                             continue;
                                         }
                                         self.ingress_bytes += frame.payload.len();
