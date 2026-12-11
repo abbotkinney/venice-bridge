@@ -145,7 +145,7 @@ impl MeshRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::{build, T_HELLO, T_SOS};
+    use crate::mesh::{build, T_SOS};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -171,7 +171,7 @@ mod tests {
         let dir = temp_dir();
         let mut runtime = MeshRuntime::open(loopback(), 4096, &dir, &[]).unwrap();
         assert!(matches!(runtime.publish_frame(b"not a frame"), Err(RuntimeError::InvalidFrame)));
-        let hello = build(T_HELLO, 0, 1, 1, 0, b"hello");
+        let hello = build(crate::mesh::T_HELLO, 0, 1, 1, 0, b"hello");
         assert!(matches!(runtime.publish_frame(&hello), Err(RuntimeError::ControlFrameNotAllowed)));
         assert_eq!(runtime.stats().publish_accepted, 0);
         drop(runtime);
