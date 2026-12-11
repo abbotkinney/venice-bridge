@@ -391,11 +391,17 @@ impl Host {
                                     MessageKind::FramePublish => {
                                         if client.pending_publishes >= CLIENT_PENDING_HIGH_WATER {
                                             client.read_paused = true;
-                                            let _ = client.enqueue(error_frame(frame.request_id, "BUSY"));
+                                            if client.enqueue(error_frame(frame.request_id, "BUSY")).is_err() {
+                                                failed = true;
+                                                break;
+                                            }
                                             continue;
                                         }
                                         if frame.payload.is_empty() {
-                                            let _ = client.enqueue(error_frame(frame.request_id, "BAD_FRAME"));
+                                            if client.enqueue(error_frame(frame.request_id, "BAD_FRAME")).is_err() {
+                                                failed = true;
+                                                break;
+                                            }
                                             continue;
                                         }
                                         if self.ingress.len().saturating_add(pending.len()) >= INGRESS_MAX_FRAMES
@@ -418,7 +424,10 @@ impl Host {
                                     }
                                     _ => {
                                         self.publish_rejected = self.publish_rejected.saturating_add(1);
-                                        let _ = client.enqueue(error_frame(frame.request_id, "UNSUPPORTED_KIND"));
+                                        if client.enqueue(error_frame(frame.request_id, "UNSUPPORTED_KIND")).is_err() {
+                                            failed = true;
+                                            break;
+                                        }
                                     }
                                 }
                             }
