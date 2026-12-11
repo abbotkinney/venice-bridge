@@ -258,7 +258,12 @@ impl Mesh {
                         maximum: transport.max_frame_len(),
                     });
                 }
-                transport.send_frame(peer, frame)?;
+                if let Err(error) = transport.send_frame(peer, frame) {
+                    // Do not silently lose a queued mesh event when a link is
+                    // temporarily unavailable. Keep it for the next pump.
+                    self.push_event(event);
+                    return Err(error);
+                }
                 transferred += 1;
                 progressed = true;
             }
