@@ -292,6 +292,34 @@ mod tests {
     }
 
     #[test]
+    fn existing_mesh_pump_exchanges_events_over_local_udp() {
+        use crate::mesh::{build, Mesh, T_SOS};
+
+        let mut transport_a = LocalDatagramTransport::bind(loopback(), 16 * 1024).unwrap();
+        let mut transport_b = LocalDatagramTransport::bind(loopback(), 16 * 1024).unwrap();
+        let address_a = transport_a.local_addr().unwrap();
+        let address_b = transport_b.local_addr().unwrap();
+        transport_a.register_peer(20, address_b).unwrap();
+        transport_b.register_peer(10, address_a).unwrap();
+
+        let mut mesh_a = Mesh::default();
+        let mut mesh_b = Mesh::default();
+
+        // Exchange the existing mesh inventory/request control frames.
+        mesh_a.pump_transport(&mut transport_a).unwrap();
+        mesh_b.pump_transport(&mut transport_b).unwrap();
+        mesh_a.pump_transport(&mut transport_a).unwrap();
+        mesh_b.pump_transport(&mut transport_b).unwrap();
+
+        let event = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 1, 0, b"udp sos");
+        mesh_a.send_local(&event);
+        mesh_a.pump_transport(&mut transport_a).unwrap();
+        mesh_b.pump_transport(&mut transport_b).unwrap();
+
+        assert_eq!(mesh_b.pop_delivered(), Some(event));
+    }
+
+    #[test]
     fn remove_peer_clears_both_directions() {
         let mut a = LocalDatagramTransport::bind(loopback(), 128).unwrap();
         let b = LocalDatagramTransport::bind(loopback(), 128).unwrap();
