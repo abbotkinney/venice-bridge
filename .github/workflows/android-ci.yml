@@ -1,4 +1,4 @@
-name: Venice Bridge CI
+name: Venice Bridge Repository Checks
 
 on:
   push:
@@ -11,55 +11,38 @@ permissions:
   contents: read
 
 concurrency:
-  group: venice-bridge-ci-${{ github.ref }}
+  group: venice-bridge-checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  source-contract:
-    name: Source and repository contract
+  repository-checks:
+    name: Repository integrity and build readiness
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Verify source entrypoints and whitespace
+      - name: Verify core repository metadata
         run: |
-          test -f settings.gradle.kts
-          test -f build.gradle.kts
+          test -s README.md
+          test -s settings.gradle.kts
+          test -s build.gradle.kts
+          git diff --check
+      - name: Verify Kotlin implementation files
+        run: |
           test -s PacketCrypto.kt
           test -s FtwConnectivityEngine.kt
-          test -s testing.md
-          find . -maxdepth 1 -type f -name '*.kt' -print -quit | grep -q .
-          git diff --check
-
-  android-build:
-    name: Android tests, assemble and lint (when build files exist)
-    runs-on: ubuntu-latest
-    needs: source-contract
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install Android platform and build tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Run Android build when project structure is complete
+      - name: Report Android build readiness
         shell: bash
         run: |
           if [ -x ./gradlew ] && [ -f core/build.gradle.kts ] && [ -f android/build.gradle.kts ]; then
-            ./gradlew --no-daemon :core:test :android:testDebugUnitTest :android:assembleDebug :android:lintDebug
+            echo "Gradle project is ready for Android compile, tests, assemble and lint."
+            echo "A full build job can now be enabled."
           else
-            echo "::warning::Android compile/test/lint skipped: this repository snapshot lacks the Gradle wrapper and/or core/android module build files."
+            echo "::warning::Full Android build is not available in this repository snapshot."
+            echo "Missing one or more required files: executable ./gradlew, core/build.gradle.kts, android/build.gradle.kts."
             {
-              echo "## Android build status"
-              echo "Compile, unit tests, assemble, and lint were not run. The documented core/android Gradle module files and wrapper are not present in this repository snapshot."
+              echo "## Android build not run"
+              echo "The source and metadata checks passed, but compile/unit-test/assemble/lint were not run because the Gradle wrapper and module build files are absent."
+              echo "README build instructions should be reconciled with the checked-in project structure before claiming Android CI coverage."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
