@@ -83,7 +83,7 @@ The local Venice Mesh Runtime is one transport endpoint, not the universal hardw
 
 ### Avoid duplicate implementations
 
-- Do not add a second Meshtastic or MeshCore protocol client to PR #18. Reuse the existing native stack/state machine and the appropriate R-LINK gateway boundary.
+- There are currently two software integration paths for Meshtastic and MeshCore: Venice Bridge PR #16 wraps its existing Rust `lora_link` state machines as R-LINK boundaries, while RP13E PR #16 provides Python gateway hosts using the native Meshtastic and official MeshCore clients. These are alternative host paths, not a reason to add another client to PR #18. Select one owner for a given physical interface; do not let both processes open the same serial/BLE device concurrently. Keep their event and delivery semantics aligned through the shared R-LINK boundary.
 - Do not move Reticulum routing, KISS/AX.25 TNC handling, or gateway inventory into `MeshRuntime`. Those belong to the R-LINK gateway layer.
 - Keep `LocalDatagramTransport` as a useful local UDP adapter, not as a substitute for Wi-Fi mesh (802.11s), AREDN, BLE, USB serial, or LoRa.
 - Keep MAC/channel-access ownership, framing, retries and link ACK behavior in the native firmware, TNC, or protocol stack. A wrapper must report capabilities truthfully and must not introduce a second scheduler or retry loop.
