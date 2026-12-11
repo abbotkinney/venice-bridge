@@ -276,6 +276,48 @@ mod tests {
     }
 
     #[test]
+    fn inbound_frames_remain_available_when_pump_returns_send_error() {
+        let dir_a = temp_dir();
+        let dir_c = temp_dir();
+        let socket_a = std::net::UdpSocket::bind(loopback()).unwrap();
+        let socket_b = std::net::UdpSocket::bind(loopback()).unwrap();
+        let socket_c = std::net::UdpSocket::bind(loopback()).unwrap();
+        let addr_a = socket_a.local_addr().unwrap();
+        let addr_b = socket_b.local_addr().unwrap();
+        let addr_c = socket_c.local_addr().unwrap();
+        drop(socket_a);
+        drop(socket_b);
+
+        let mut a = MeshRuntime::open(
+            addr_a,
+            16 * 1024,
+            &dir_a,
+            &[(2, addr_b), (3, addr_c)],
+        ).unwrap();
+        let mut c = MeshRuntime::open(addr_c, 16 * 1024, &dir_c, &[(1, addr_a)]).unwrap();
+        a.pump().unwrap();
+        c.pump().unwrap();
+
+        let outbound = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 12, 0, b"outbound");
+        a.publish_frame(&outbound).unwrap();
+        assert!(a.remove_peer(2));
+
+        let inbound = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 13, 0, b"inbound");
+        c.publish_frame(&inbound).unwrap();
+        c.pump().unwrap();
+
+        // The unavailable peer causes an error, but the same pump still
+        // receives and queues the healthy peer's inbound application frame.
+        assert!(a.pump().is_err());
+        assert_eq!(a.pop_delivered(), Some(inbound));
+
+        drop(a);
+        drop(c);
+        let _ = fs::remove_dir_all(dir_a);
+        let _ = fs::remove_dir_all(dir_c);
+    }
+
+    #[test]
     fn queued_application_frame_survives_peer_loss_and_retries() {
         let dir_a = temp_dir();
         let dir_b = temp_dir();
