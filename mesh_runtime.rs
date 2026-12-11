@@ -64,13 +64,13 @@ pub struct RuntimeStats {
 /// The embedding application drives this with a bounded polling cadence.
 /// It does not create background threads, open public listeners, or claim
 /// delivery beyond the evidence actually provided by the transport.
-pub struct MeshRuntime {
+pub struct MeshRuntime<T: Transport = LocalDatagramTransport> {
     mesh: Mesh,
-    transport: LocalDatagramTransport,
+    transport: T,
     stats: RuntimeStats,
 }
 
-impl MeshRuntime {
+impl MeshRuntime<LocalDatagramTransport> {
     /// Bind the local UDP endpoint, register the configured peer allowlist,
     /// and open the existing persistent frame store under `data_dir`.
     pub fn open(
@@ -94,6 +94,35 @@ impl MeshRuntime {
     /// Actual bound address, including an OS-assigned port when binding :0.
     pub fn local_addr(&self) -> Result<SocketAddr, RuntimeError> {
         Ok(self.transport.local_addr()?)
+    }
+
+    /// Add or update an explicitly configured UDP peer. The mesh observes the
+    /// change on the next call to `pump` and performs its normal peer-up sync.
+    pub fn register_peer(
+        &mut self,
+        peer_id: u64,
+        address: SocketAddr,
+    ) -> Result<(), RuntimeError> {
+        self.transport.register_peer(peer_id, address)?;
+        Ok(())
+    }
+
+    /// Remove a configured UDP peer.
+    pub fn remove_peer(&mut self, peer_id: u64) -> bool {
+        self.transport.remove_peer(peer_id)
+    }
+}
+
+impl<T: Transport> MeshRuntime<T> {
+    /// Construct the same Venice mesh runtime over any implementation of the
+    /// existing complete-frame Transport contract. The transport owns its
+    /// native link/MAC, framing and retry behavior; this runtime only pumps
+    /// complete Venice mesh frames.
+    pub fn from_transport(transport: T, data_dir: &Path) -> Result<Self, RuntimeError> {
+        std::fs::create_dir_all(data_dir.join("frames")).map_err(RuntimeError::Io)?;
+        let mut mesh = Mesh::default();
+        mesh.open(data_dir);
+        Ok(Self { mesh, transport, stats: RuntimeStats::default() })
     }
 
     pub fn descriptor(&self) -> AdapterDescriptor {
