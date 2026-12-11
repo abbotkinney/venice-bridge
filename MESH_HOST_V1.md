@@ -1,6 +1,6 @@
 # Venice Mesh Host v1 — IPC and process contract
 
-Status: the IPC framing codec and bounded FIFO primitive are implemented in `mesh_ipc.rs`; the Unix socket listener, peer-credential enforcement, event loop, and production service are not implemented. This document defines the remaining host contract.
+Status: the IPC framing codec, incremental stream decoder, and bounded FIFO primitive are implemented in `mesh_ipc.rs`; the Unix socket listener, peer-credential enforcement, event loop, and production service are not implemented. This document defines the remaining host contract.
 
 ## Scope
 
@@ -108,7 +108,7 @@ Health is `ready` only after the socket is bound, runtime opened, and event loop
 
 ## Implementation order and acceptance gates
 
-1. **Implemented:** frame codec and stream read/write primitives, with tests for round trips, malformed headers, unsupported kinds/versions, reserved flags, truncated input, and trailing bytes.
+1. **Implemented:** frame codec, blocking stream helpers, and an incremental decoder for nonblocking reads, with tests for round trips, fragmented/coalesced frames, malformed headers, unsupported kinds/versions, reserved flags, truncated input, and trailing bytes.
 2. **Implemented:** count- and byte-bounded FIFO primitive. Rejected frames are returned to the caller so `BUSY` handling can preserve them for retry. Unit tests cover item and byte limits.
 3. Implement Unix socket permissions and `SO_PEERCRED` checks behind a platform-gated module.
 4. Integrate a single-threaded host event loop with the runtime; test multiple local clients and peer loss.
