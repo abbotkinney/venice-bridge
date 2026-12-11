@@ -242,6 +242,8 @@ impl Mesh {
         let mut transferred = 0usize;
         loop {
             let mut progressed = false;
+            let mut failed_events = Vec::new();
+            let mut send_error = None;
 
             while let Some(event) = self.pop_event() {
                 // Platform event format: [kind=1][peer u64 BE][complete frame].
@@ -253,20 +255,41 @@ impl Mesh {
                 );
                 let frame = &event[9..];
                 if frame.len() > transport.max_frame_len() {
-                    return Err(TransportError::FrameTooLarge {
-                        actual: frame.len(),
-                        maximum: transport.max_frame_len(),
+                    let actual = frame.len();
+                    let maximum = transport.max_frame_len();
+                    failed_events.push(event);
+                    send_error.get_or_insert(TransportError::FrameTooLarge {
+                        actual,
+                        maximum,
                     });
+                    continue;
                 }
-                transport.send_frame(peer, frame)?;
+                if let Err(error) = transport.send_frame(peer, frame) {
+                    // Keep failed events for a later pump, but continue trying
+                    // other peers so one unavailable link cannot block all
+                    // unrelated queued transmissions.
+                    failed_events.push(event);
+                    send_error.get_or_insert(error);
+                    continue;
+                }
                 transferred += 1;
                 progressed = true;
+            }
+
+            for event in failed_events {
+                self.push_event(event);
             }
 
             while let Some(received) = transport.recv_frame()? {
                 self.on_frame(received.peer, &received.bytes);
                 transferred += 1;
                 progressed = true;
+            }
+
+            // Return after one send pass. Requeued events are retried on the
+            // next host-driven pump, never repeatedly in this same call.
+            if let Some(error) = send_error {
+                return Err(error);
             }
 
             if !progressed {
