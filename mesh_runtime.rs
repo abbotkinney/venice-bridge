@@ -224,6 +224,48 @@ mod tests {
     }
 
     #[test]
+    fn unavailable_peer_does_not_block_other_peer_delivery() {
+        let dir_a = temp_dir();
+        let dir_b = temp_dir();
+        let dir_c = temp_dir();
+        let socket_a = std::net::UdpSocket::bind(loopback()).unwrap();
+        let socket_b = std::net::UdpSocket::bind(loopback()).unwrap();
+        let socket_c = std::net::UdpSocket::bind(loopback()).unwrap();
+        let addr_a = socket_a.local_addr().unwrap();
+        let addr_b = socket_b.local_addr().unwrap();
+        let addr_c = socket_c.local_addr().unwrap();
+        drop(socket_a);
+        drop(socket_b);
+        drop(socket_c);
+
+        let mut a = MeshRuntime::open(
+            addr_a,
+            16 * 1024,
+            &dir_a,
+            &[(2, addr_b), (3, addr_c)],
+        ).unwrap();
+        let mut b = MeshRuntime::open(addr_b, 16 * 1024, &dir_b, &[(1, addr_a)]).unwrap();
+        let mut c = MeshRuntime::open(addr_c, 16 * 1024, &dir_c, &[(1, addr_a)]).unwrap();
+        a.pump().unwrap();
+        b.pump().unwrap();
+        c.pump().unwrap();
+
+        let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 11, 0, b"healthy peer path");
+        a.publish_frame(&frame).unwrap();
+        assert!(a.remove_peer(2));
+        assert!(a.pump().is_err());
+        c.pump().unwrap();
+        assert_eq!(c.pop_delivered(), Some(frame));
+
+        drop(a);
+        drop(b);
+        drop(c);
+        let _ = fs::remove_dir_all(dir_a);
+        let _ = fs::remove_dir_all(dir_b);
+        let _ = fs::remove_dir_all(dir_c);
+    }
+
+    #[test]
     fn queued_application_frame_survives_peer_loss_and_retries() {
         let dir_a = temp_dir();
         let dir_b = temp_dir();
