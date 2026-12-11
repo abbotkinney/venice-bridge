@@ -67,6 +67,14 @@ The following are intentionally not implemented by this library layer:
 A separate Linux-only `venice-mesh-host` binary now implements the local Unix-domain IPC listener, `SO_PEERCRED` UID/GID checks, bounded ingress and per-client egress, backpressure, runtime pumping, delivery fan-out, status counters, and SIGINT/SIGTERM shutdown. Its implementation and acceptance gates are documented in [`MESH_HOST_V1.md`](MESH_HOST_V1.md). The binary is compiled as a workspace target but has not yet passed an executed build/test run, and it has not been installed or started. The existing `bridge_api` health process remains separate and is not automatically connected to this runtime.
 
 
+## Generic transport injection
+
+`MeshRuntime<T: Transport>` now has a generic `from_transport(transport, data_dir)` constructor. The existing `MeshRuntime::open(bind, max_frame_len, data_dir, peers)` remains the convenience constructor for `LocalDatagramTransport`, preserving the UDP host API.
+
+This separates the mesh lifecycle from the choice of carrier: a future R-LINK-backed implementation can implement Venice's existing complete-frame `Transport` trait and be supplied to the same runtime. The transport must preserve complete Venice frame boundaries and own its native link/MAC, retries, and link-level acknowledgements. The runtime does not translate packet-boundary APIs by assumption, and this change does not itself connect Meshtastic, MeshCore, Reticulum/RNode, KISS/AX.25, or a physical radio.
+
+A deterministic in-memory integration test exercises `MeshRuntime::from_transport` through the same publish, mesh-pump, and receive path. This is software contract coverage only, not hardware or native R-LINK adapter verification.
+
 ## Cross-repository adapter ownership and integration map
 
 The local Venice Mesh Runtime is one transport endpoint, not the universal hardware-adapter layer. Keep the following responsibilities separate:
