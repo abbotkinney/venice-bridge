@@ -1,0 +1,566 @@
+//! Linux-only local IPC host for the Venice mesh runtime.
+//!
+//! This binary intentionally exposes only an AF_UNIX stream socket. It does
+//! not open a TCP/HTTP listener, enroll peers, or change Venice wire formats.
+
+#[cfg(not(target_os = "linux"))]
+compile_error!("venice-mesh-host currently requires Linux AF_UNIX peer credentials");
+
+use std::collections::{BTreeMap, VecDeque};
+use std::env;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::raw::{c_int, c_void};
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use venice_rust_bus::mesh_ipc::{
+    encode, BoundedFrameQueue, FrameDecoder, IpcFrame, MessageKind, QueueError,
+    MAX_PAYLOAD_LEN,
+};
+use venice_rust_bus::mesh_runtime::{MeshRuntime, RuntimeError};
+
+const MAX_CLIENTS: usize = 16;
+const INGRESS_MAX_FRAMES: usize = 128;
+const INGRESS_MAX_BYTES: usize = 8 * 1024 * 1024;
+const CLIENT_EGRESS_MAX_FRAMES: usize = 64;
+const CLIENT_EGRESS_MAX_BYTES: usize = 4 * 1024 * 1024;
+const READ_CHUNK: usize = 8192;
+const MAX_READS_PER_CLIENT_PER_TICK: usize = 4;
+const MAX_INGRESS_PER_TICK: usize = 32;
+const MAX_DELIVERIES_PER_TICK: usize = 128;
+const PUMP_INTERVAL: Duration = Duration::from_millis(20);
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(2);
+const MAX_FRAME_LEN_DEFAULT: usize = 16 * 1024;
+
+static RUNNING: AtomicBool = AtomicBool::new(true);
+
+extern "C" fn signal_handler(_: c_int) {
+    RUNNING.store(false, Ordering::SeqCst);
+}
+
+unsafe extern "C" {
+    fn signal(signal: c_int, handler: extern "C" fn(c_int)) -> usize;
+    fn getsockopt(
+        fd: c_int,
+        level: c_int,
+        option: c_int,
+        value: *mut c_void,
+        length: *mut u32,
+    ) -> c_int;
+}
+
+const SIGINT: c_int = 2;
+const SIGTERM: c_int = 15;
+const SOL_SOCKET: c_int = 1;
+const SO_PEERCRED: c_int = 17;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct UCred {
+    pid: c_int,
+    uid: u32,
+    gid: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PeerCredentials {
+    pid: i32,
+    uid: u32,
+    gid: u32,
+}
+
+fn peer_credentials(stream: &UnixStream) -> io::Result<PeerCredentials> {
+    let mut credentials = UCred { pid: 0, uid: 0, gid: 0 };
+    let mut length = std::mem::size_of::<UCred>() as u32;
+    // SAFETY: the fd is a live Unix stream; the kernel writes exactly the
+    // SO_PEERCRED structure when the supplied size is correct.
+    let result = unsafe {
+        getsockopt(
+            stream.as_raw_fd(),
+            SOL_SOCKET,
+            SO_PEERCRED,
+            (&mut credentials as *mut UCred).cast::<c_void>(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if length as usize != std::mem::size_of::<UCred>() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "unexpected SO_PEERCRED size"));
+    }
+    Ok(PeerCredentials { pid: credentials.pid, uid: credentials.uid, gid: credentials.gid })
+}
+
+#[derive(Debug)]
+struct Config {
+    socket_path: PathBuf,
+    data_dir: PathBuf,
+    udp_bind: std::net::SocketAddr,
+    max_frame_len: usize,
+    peers: Vec<(u64, std::net::SocketAddr)>,
+    allowed_uids: Vec<u32>,
+    allowed_gids: Vec<u32>,
+    shutdown_drain: Duration,
+}
+
+impl Config {
+    fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
+        let socket_path = env::var_os("VENICE_MESH_SOCKET")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/run/venice-bridge/mesh.sock"));
+        let data_dir = env::var_os("VENICE_MESH_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("./venice-mesh-data"));
+        let udp_bind = env::var("VENICE_MESH_UDP_BIND")
+            .unwrap_or_else(|_| "127.0.0.1:39013".to_string())
+            .parse()?;
+        let max_frame_len = env::var("VENICE_MESH_MAX_FRAME_LEN")
+            .ok().map(|v| v.parse()).transpose()?.unwrap_or(MAX_FRAME_LEN_DEFAULT);
+        if max_frame_len == 0 || max_frame_len > MAX_PAYLOAD_LEN {
+            return Err("VENICE_MESH_MAX_FRAME_LEN must be between 1 and 65536".into());
+        }
+        let peers = parse_peers(&env::var("VENICE_MESH_PEERS").unwrap_or_default())?;
+        let allowed_uids = parse_ids(&env::var("VENICE_MESH_ALLOWED_UIDS").unwrap_or_else(|_| "0".into()))?;
+        let allowed_gids = parse_ids(&env::var("VENICE_MESH_ALLOWED_GIDS").unwrap_or_default())?;
+        Ok(Self {
+            socket_path,
+            data_dir,
+            udp_bind,
+            max_frame_len,
+            peers,
+            allowed_uids,
+            allowed_gids,
+            shutdown_drain: SHUTDOWN_DRAIN,
+        })
+    }
+
+    fn authorize(&self, credentials: PeerCredentials) -> bool {
+        self.allowed_uids.contains(&credentials.uid)
+            || self.allowed_gids.iter().any(|gid| *gid == credentials.gid)
+    }
+}
+
+fn parse_ids(value: &str) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    value.split(',').filter(|part| !part.trim().is_empty())
+        .map(|part| Ok(part.trim().parse()?)).collect()
+}
+
+fn parse_peers(value: &str) -> Result<Vec<(u64, std::net::SocketAddr)>, Box<dyn std::error::Error>> {
+    let mut peers = Vec::new();
+    for item in value.split(',').filter(|part| !part.trim().is_empty()) {
+        let (id, address) = item.split_once('=').ok_or("peer must use id=socket-address syntax")?;
+        peers.push((id.trim().parse()?, address.trim().parse()?));
+    }
+    Ok(peers)
+}
+
+struct PendingPublish {
+    client_id: u64,
+    request_id: u64,
+    payload: Vec<u8>,
+}
+
+struct Client {
+    stream: UnixStream,
+    decoder: FrameDecoder,
+    subscribed: bool,
+    outbox: BoundedFrameQueue,
+    write_queue: VecDeque<(Vec<u8>, usize)>,
+    write_bytes: usize,
+    credentials: PeerCredentials,
+}
+
+impl Client {
+    fn new(stream: UnixStream, credentials: PeerCredentials) -> Self {
+        Self {
+            stream,
+            decoder: FrameDecoder::new(),
+            subscribed: false,
+            outbox: BoundedFrameQueue::new(CLIENT_EGRESS_MAX_FRAMES, CLIENT_EGRESS_MAX_BYTES),
+            write_queue: VecDeque::new(),
+            write_bytes: 0,
+            credentials,
+        }
+    }
+
+    fn enqueue(&mut self, frame: IpcFrame) -> Result<(), QueueError> {
+        self.outbox.try_push(frame).map_err(|(error, _frame)| error)
+    }
+
+    fn flush_outbox(&mut self) -> io::Result<()> {
+        while let Some(frame) = self.outbox.pop() {
+            let bytes = encode(&frame).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            if self.write_queue.len() >= CLIENT_EGRESS_MAX_FRAMES
+                || self.write_bytes.saturating_add(bytes.len()) > CLIENT_EGRESS_MAX_BYTES
+            {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, "client output queue full"));
+            }
+            self.write_bytes += bytes.len();
+            self.write_queue.push_back((bytes, 0));
+        }
+
+        while let Some((bytes, offset)) = self.write_queue.front_mut() {
+            match self.stream.write(&bytes[*offset..]) {
+                Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "IPC socket closed")),
+                Ok(written) => {
+                    *offset += written;
+                    self.write_bytes = self.write_bytes.saturating_sub(written);
+                    if *offset == bytes.len() {
+                        self.write_queue.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+}
+
+struct Host {
+    config: Config,
+    listener: UnixListener,
+    runtime: MeshRuntime,
+    clients: BTreeMap<u64, Client>,
+    next_client_id: u64,
+    ingress: VecDeque<PendingPublish>,
+    ingress_bytes: usize,
+    started: Instant,
+    last_pump: Instant,
+    pump_errors: u64,
+    pump_successes: u64,
+    publish_accepted: u64,
+    publish_rejected: u64,
+    busy_rejected: u64,
+    delivered: u64,
+    slow_disconnects: u64,
+}
+
+impl Host {
+    fn bind(config: Config) -> Result<Self, Box<dyn std::error::Error>> {
+        prepare_socket_path(&config.socket_path)?;
+        let listener = UnixListener::bind(&config.socket_path)?;
+        fs::set_permissions(&config.socket_path, fs::Permissions::from_mode(0o660))?;
+        listener.set_nonblocking(true)?;
+
+        let runtime = MeshRuntime::open(
+            config.udp_bind,
+            config.max_frame_len,
+            &config.data_dir,
+            &config.peers,
+        )?;
+        eprintln!(
+            "venice-mesh-host ready socket={} udp={} peers={}",
+            config.socket_path.display(),
+            runtime.local_addr()?,
+            config.peers.len()
+        );
+        Ok(Self {
+            config, listener, runtime, clients: BTreeMap::new(), next_client_id: 1,
+            ingress: VecDeque::new(), ingress_bytes: 0, started: Instant::now(),
+            last_pump: Instant::now(), pump_errors: 0, pump_successes: 0,
+            publish_accepted: 0, publish_rejected: 0, busy_rejected: 0,
+            delivered: 0, slow_disconnects: 0,
+        })
+    }
+
+    fn run(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        while RUNNING.load(Ordering::SeqCst) {
+            self.accept_clients();
+            self.service_clients();
+            self.process_ingress();
+            self.pump_runtime();
+            self.fanout_delivered();
+            self.flush_clients();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.shutdown();
+        Ok(())
+    }
+
+    fn accept_clients(&mut self) {
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _address)) => {
+                    if self.clients.len() >= MAX_CLIENTS {
+                        drop(stream);
+                        continue;
+                    }
+                    let credentials = match peer_credentials(&stream) {
+                        Ok(value) if self.config.authorize(value) => value,
+                        Ok(value) => {
+                            eprintln!("denied local IPC peer uid={} gid={}", value.uid, value.gid);
+                            drop(stream);
+                            continue;
+                        }
+                        Err(error) => {
+                            eprintln!("SO_PEERCRED failed: {error}");
+                            drop(stream);
+                            continue;
+                        }
+                    };
+                    if stream.set_nonblocking(true).is_err() {
+                        continue;
+                    }
+                    let id = self.next_client_id;
+                    self.next_client_id = self.next_client_id.saturating_add(1);
+                    self.clients.insert(id, Client::new(stream, credentials));
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => {
+                    eprintln!("IPC accept error: {error}");
+                    break;
+                }
+            }
+        }
+    }
+
+    fn service_clients(&mut self) {
+        let ids: Vec<u64> = self.clients.keys().copied().collect();
+        let mut disconnected = Vec::new();
+        let mut pending = Vec::new();
+
+        for id in ids {
+            let Some(client) = self.clients.get_mut(&id) else { continue };
+            let mut failed = false;
+            for _ in 0..MAX_READS_PER_CLIENT_PER_TICK {
+                let mut chunk = [0u8; READ_CHUNK];
+                match client.stream.read(&mut chunk) {
+                    Ok(0) => { failed = true; break; }
+                    Ok(length) => match client.decoder.feed(&chunk[..length]) {
+                        Ok(frames) => {
+                            for frame in frames {
+                                match frame.kind {
+                                    MessageKind::StatusGet if frame.payload.is_empty() => {
+                                        let status = self.status_payload();
+                                        if client.enqueue(IpcFrame::new(MessageKind::Status, frame.request_id, status)).is_err() {
+                                            failed = true;
+                                            break;
+                                        }
+                                    }
+                                    MessageKind::Subscribe if frame.payload.is_empty() => {
+                                        client.subscribed = true;
+                                        if client.enqueue(IpcFrame::new(MessageKind::Status, frame.request_id, b"subscribed=true".to_vec())).is_err() {
+                                            failed = true;
+                                            break;
+                                        }
+                                    }
+                                    MessageKind::FramePublish => {
+                                        if frame.payload.is_empty() {
+                                            let _ = client.enqueue(error_frame(frame.request_id, "BAD_FRAME"));
+                                            continue;
+                                        }
+                                        if self.ingress.len() >= INGRESS_MAX_FRAMES
+                                            || self.ingress_bytes.saturating_add(frame.payload.len()) > INGRESS_MAX_BYTES
+                                        {
+                                            self.busy_rejected = self.busy_rejected.saturating_add(1);
+                                            let _ = client.enqueue(error_frame(frame.request_id, "BUSY"));
+                                            continue;
+                                        }
+                                        self.ingress_bytes += frame.payload.len();
+                                        pending.push(PendingPublish {
+                                            client_id: id,
+                                            request_id: frame.request_id,
+                                            payload: frame.payload,
+                                        });
+                                    }
+                                    _ => {
+                                        self.publish_rejected = self.publish_rejected.saturating_add(1);
+                                        let _ = client.enqueue(error_frame(frame.request_id, "UNSUPPORTED_KIND"));
+                                    }
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("invalid IPC frame from client {id}: {error}");
+                            failed = true;
+                            break;
+                        }
+                    },
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(_) => { failed = true; break; }
+                }
+            }
+            if failed { disconnected.push(id); }
+        }
+
+        for item in pending {
+            self.ingress.push_back(item);
+        }
+        for id in disconnected {
+            self.clients.remove(&id);
+        }
+    }
+
+    fn process_ingress(&mut self) {
+        for _ in 0..MAX_INGRESS_PER_TICK {
+            let Some(item) = self.ingress.pop_front() else { break };
+            self.ingress_bytes = self.ingress_bytes.saturating_sub(item.payload.len());
+            let result = self.runtime.publish_frame(&item.payload);
+            let response = match result {
+                Ok(()) => {
+                    self.publish_accepted = self.publish_accepted.saturating_add(1);
+                    IpcFrame::new(MessageKind::PublishAck, item.request_id, Vec::new())
+                }
+                Err(error) => {
+                    self.publish_rejected = self.publish_rejected.saturating_add(1);
+                    error_frame(item.request_id, runtime_error_code(&error))
+                }
+            };
+            if let Some(client) = self.clients.get_mut(&item.client_id) {
+                if client.enqueue(response).is_err() {
+                    self.slow_disconnects = self.slow_disconnects.saturating_add(1);
+                    self.clients.remove(&item.client_id);
+                }
+            }
+        }
+    }
+
+    fn pump_runtime(&mut self) {
+        if self.last_pump.elapsed() < PUMP_INTERVAL { return; }
+        self.last_pump = Instant::now();
+        match self.runtime.pump() {
+            Ok(_) => self.pump_successes = self.pump_successes.saturating_add(1),
+            Err(error) => {
+                self.pump_errors = self.pump_errors.saturating_add(1);
+                eprintln!("mesh pump degraded: {error}");
+            }
+        }
+    }
+
+    fn fanout_delivered(&mut self) {
+        for _ in 0..MAX_DELIVERIES_PER_TICK {
+            let Some(payload) = self.runtime.pop_delivered() else { break };
+            self.delivered = self.delivered.saturating_add(1);
+            let ids: Vec<u64> = self.clients.iter()
+                .filter_map(|(id, client)| client.subscribed.then_some(*id)).collect();
+            let mut slow = Vec::new();
+            for id in ids {
+                if let Some(client) = self.clients.get_mut(&id) {
+                    if client.enqueue(IpcFrame::new(MessageKind::FrameDelivered, 0, payload.clone())).is_err() {
+                        slow.push(id);
+                    }
+                }
+            }
+            for id in slow {
+                self.clients.remove(&id);
+                self.slow_disconnects = self.slow_disconnects.saturating_add(1);
+            }
+        }
+    }
+
+    fn flush_clients(&mut self) {
+        let ids: Vec<u64> = self.clients.keys().copied().collect();
+        let mut disconnected = Vec::new();
+        for id in ids {
+            if let Some(client) = self.clients.get_mut(&id) {
+                if client.flush_outbox().is_err() {
+                    disconnected.push(id);
+                }
+            }
+        }
+        for id in disconnected {
+            self.clients.remove(&id);
+            self.slow_disconnects = self.slow_disconnects.saturating_add(1);
+        }
+    }
+
+    fn status_payload(&self) -> Vec<u8> {
+        let runtime = self.runtime.stats();
+        format!(
+            "ready=true\nuptime_ms={}\nclients={}\ningress_depth={}\ningress_bytes={}\npublish_accepted={}\npublish_rejected={}\nbusy_rejected={}\npump_successes={}\npump_errors={}\ntransport_frames_moved={}\ndelivered_dequeued={}\nslow_disconnects={}\nruntime_pump_errors={}",
+            self.started.elapsed().as_millis(),
+            self.clients.len(),
+            self.ingress.len(),
+            self.ingress_bytes,
+            self.publish_accepted,
+            self.publish_rejected,
+            self.busy_rejected,
+            self.pump_successes,
+            self.pump_errors,
+            runtime.transport_frames_moved,
+            self.delivered,
+            self.slow_disconnects,
+            runtime.pump_errors,
+        ).into_bytes()
+    }
+
+    fn shutdown(&mut self) {
+        eprintln!("venice-mesh-host shutting down; draining accepted ingress for at most {}ms", self.config.shutdown_drain.as_millis());
+        let deadline = Instant::now() + self.config.shutdown_drain;
+        while !self.ingress.is_empty() && Instant::now() < deadline {
+            self.process_ingress();
+        }
+        let _ = self.runtime.pump();
+        self.fanout_delivered();
+        self.flush_clients();
+        self.clients.clear();
+        let _ = fs::remove_file(&self.config.socket_path);
+        eprintln!("venice-mesh-host stopped; no remote-delivery guarantee implied");
+    }
+}
+
+fn error_frame(request_id: u64, code: &str) -> IpcFrame {
+    IpcFrame::new(MessageKind::Error, request_id, code.as_bytes().to_vec())
+}
+
+fn runtime_error_code(error: &RuntimeError) -> &'static str {
+    match error {
+        RuntimeError::InvalidFrame | RuntimeError::ControlFrameNotAllowed => "BAD_FRAME",
+        RuntimeError::Transport(crate::transport::TransportError::FrameTooLarge { .. }) => "TOO_LARGE",
+        RuntimeError::Transport(_) | RuntimeError::Io(_) => "INTERNAL",
+    }
+}
+
+fn prepare_socket_path(path: &Path) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "socket path needs a parent directory"))?;
+    fs::create_dir_all(parent)?;
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o750))?;
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(path),
+        Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "refusing to replace a non-socket path")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // SAFETY: handler only stores to an atomic flag and is async-signal-safe.
+    unsafe {
+        signal(SIGINT, signal_handler);
+        signal(SIGTERM, signal_handler);
+    }
+    let config = Config::from_env()?;
+    let mut host = Host::bind(config)?;
+    host.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_peer_allowlist_without_discovery() {
+        assert_eq!(
+            parse_peers("1=127.0.0.1:39014,2=[::1]:39015").unwrap(),
+            vec![
+                (1, "127.0.0.1:39014".parse().unwrap()),
+                (2, "[::1]:39015".parse().unwrap()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_uid_gid_allowlists() {
+        assert_eq!(parse_ids("0,1000,1001").unwrap(), vec![0, 1000, 1001]);
+        assert_eq!(parse_ids("").unwrap(), Vec::<u32>::new());
+    }
+}
