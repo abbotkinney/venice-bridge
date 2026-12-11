@@ -15,7 +15,7 @@ use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use venice_rust_bus::mesh_ipc::{
@@ -42,8 +42,10 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(2);
 const MAX_FRAME_LEN_DEFAULT: usize = 16 * 1024;
 
 static RUNNING: AtomicBool = AtomicBool::new(true);
+static SHUTDOWN_SIGNAL: AtomicI32 = AtomicI32::new(0);
 
-extern "C" fn signal_handler(_: c_int) {
+extern "C" fn signal_handler(signal_number: c_int) {
+    SHUTDOWN_SIGNAL.store(signal_number, Ordering::SeqCst);
     RUNNING.store(false, Ordering::SeqCst);
 }
 
@@ -262,6 +264,8 @@ struct Host {
     delivered: u64,
     slow_disconnects: u64,
     ingress_read_paused: bool,
+    last_successful_pump: Option<Instant>,
+    last_pump_error_code: Option<&'static str>,
 }
 
 impl Host {
@@ -289,6 +293,7 @@ impl Host {
             last_pump: Instant::now(), pump_errors: 0, pump_successes: 0,
             publish_accepted: 0, publish_rejected: 0, busy_rejected: 0,
             delivered: 0, slow_disconnects: 0, ingress_read_paused: false,
+            last_successful_pump: None, last_pump_error_code: None,
         })
     }
 
@@ -475,9 +480,14 @@ impl Host {
         if self.last_pump.elapsed() < PUMP_INTERVAL { return; }
         self.last_pump = Instant::now();
         match self.runtime.pump() {
-            Ok(_) => self.pump_successes = self.pump_successes.saturating_add(1),
+            Ok(_) => {
+                self.pump_successes = self.pump_successes.saturating_add(1);
+                self.last_successful_pump = Some(Instant::now());
+                self.last_pump_error_code = None;
+            }
             Err(error) => {
                 self.pump_errors = self.pump_errors.saturating_add(1);
+                self.last_pump_error_code = Some("TRANSPORT");
                 eprintln!("mesh pump degraded: {error}");
             }
         }
@@ -522,17 +532,29 @@ impl Host {
 
     fn status_payload(&self) -> Vec<u8> {
         let runtime = self.runtime.stats();
+        let total_egress_frames: usize = self.clients.values()
+            .map(|client| client.outbox.len() + client.write_queue.len()).sum();
+        let max_client_egress_frames = self.clients.values()
+            .map(|client| client.outbox.len() + client.write_queue.len()).max().unwrap_or(0);
+        let last_successful_pump_ago_ms = self.last_successful_pump
+            .map(|instant| instant.elapsed().as_millis().to_string())
+            .unwrap_or_else(|| "never".to_string());
+        let last_pump_error = self.last_pump_error_code.unwrap_or("none");
         format!(
-            "ready=true\nuptime_ms={}\nclients={}\ningress_depth={}\ningress_bytes={}\npublish_accepted={}\npublish_rejected={}\nbusy_rejected={}\npump_successes={}\npump_errors={}\ntransport_frames_moved={}\ndelivered_dequeued={}\nslow_disconnects={}\nruntime_pump_errors={}",
+            "ready=true\nuptime_ms={}\nclients={}\ningress_depth={}\ningress_bytes={}\ntotal_egress_frames={}\nmax_client_egress_frames={}\npublish_accepted={}\npublish_rejected={}\nbusy_rejected={}\npump_successes={}\npump_errors={}\nlast_successful_pump_ago_ms={}\nlast_pump_error_code={}\ntransport_frames_moved={}\ndelivered_dequeued={}\nslow_disconnects={}\nruntime_pump_errors={}",
             self.started.elapsed().as_millis(),
             self.clients.len(),
             self.ingress.len(),
             self.ingress_bytes,
+            total_egress_frames,
+            max_client_egress_frames,
             self.publish_accepted,
             self.publish_rejected,
             self.busy_rejected,
             self.pump_successes,
             self.pump_errors,
+            last_successful_pump_ago_ms,
+            last_pump_error,
             runtime.transport_frames_moved,
             self.delivered,
             self.slow_disconnects,
@@ -541,7 +563,8 @@ impl Host {
     }
 
     fn shutdown(&mut self) {
-        eprintln!("venice-mesh-host shutting down; draining accepted ingress for at most {}ms", self.config.shutdown_drain.as_millis());
+        let signal_number = SHUTDOWN_SIGNAL.load(Ordering::SeqCst);
+        eprintln!("venice-mesh-host shutting down on signal {signal_number}; draining accepted ingress for at most {}ms", self.config.shutdown_drain.as_millis());
         let deadline = Instant::now() + self.config.shutdown_drain;
         while !self.ingress.is_empty() && Instant::now() < deadline {
             self.process_ingress();
