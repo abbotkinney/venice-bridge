@@ -262,12 +262,13 @@ impl BoundedFrameQueue {
         if size > self.max_bytes {
             return Err((QueueError::FrameTooLarge, frame));
         }
-        if self.frames.len() >= self.max_frames
-            || self.queued_bytes.saturating_add(size) > self.max_bytes
-        {
+        let Some(next_bytes) = self.queued_bytes.checked_add(size) else {
+            return Err((QueueError::Full, frame));
+        };
+        if self.frames.len() >= self.max_frames || next_bytes > self.max_bytes {
             return Err((QueueError::Full, frame));
         }
-        self.queued_bytes += size;
+        self.queued_bytes = next_bytes;
         self.frames.push_back(frame);
         Ok(())
     }
@@ -365,7 +366,9 @@ mod tests {
         let second = IpcFrame::new(MessageKind::PublishAck, 2, Vec::new());
         queue.try_push(first.clone()).unwrap();
         assert_eq!(queue.len(), 1);
-        assert!(matches!(queue.try_push(second), Err((QueueError::Full, _))));
+        let (error, rejected) = queue.try_push(second.clone()).unwrap_err();
+        assert_eq!(error, QueueError::Full);
+        assert_eq!(rejected, second);
         assert_eq!(queue.queued_bytes(), HEADER_LEN + 4);
         assert_eq!(queue.pop(), Some(first));
         assert!(queue.is_empty());
