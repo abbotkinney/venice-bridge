@@ -205,6 +205,38 @@ mod tests {
     }
 
     #[test]
+    fn queued_application_frame_survives_peer_loss_and_retries() {
+        let dir_a = temp_dir();
+        let dir_b = temp_dir();
+        let socket_a = std::net::UdpSocket::bind(loopback()).unwrap();
+        let socket_b = std::net::UdpSocket::bind(loopback()).unwrap();
+        let addr_a = socket_a.local_addr().unwrap();
+        let addr_b = socket_b.local_addr().unwrap();
+        drop(socket_a);
+        drop(socket_b);
+
+        let mut a = MeshRuntime::open(addr_a, 16 * 1024, &dir_a, &[(2, addr_b)]).unwrap();
+        let mut b = MeshRuntime::open(addr_b, 16 * 1024, &dir_b, &[(1, addr_a)]).unwrap();
+        a.pump().unwrap();
+        b.pump().unwrap();
+
+        let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 10, 0, b"retry after peer loss");
+        a.publish_frame(&frame).unwrap();
+        assert!(a.remove_peer(2));
+        assert!(a.pump().is_err());
+
+        a.register_peer(2, addr_b).unwrap();
+        a.pump().unwrap();
+        b.pump().unwrap();
+        assert_eq!(b.pop_delivered(), Some(frame));
+
+        drop(a);
+        drop(b);
+        let _ = fs::remove_dir_all(dir_a);
+        let _ = fs::remove_dir_all(dir_b);
+    }
+
+    #[test]
     fn stored_application_frame_survives_runtime_reopen() {
         let dir = temp_dir();
         let frame = build(T_SOS, 0, 8, (0xAABBCCDDu64 << 24) | 9, 0, b"persistent runtime");
