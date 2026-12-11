@@ -1,6 +1,6 @@
 # Venice Mesh Host v1 — IPC and process contract
 
-Status: the IPC framing codec, incremental stream decoder, and bounded FIFO primitive are implemented in `mesh_ipc.rs`; the Unix socket listener, peer-credential enforcement, event loop, and production service are not implemented. This document defines the remaining host contract.
+Status: `mesh_ipc.rs` provides the framing codec, incremental decoder, and bounded FIFO. `mesh_host.rs` now implements the Linux Unix-socket host, `SO_PEERCRED` UID/GID authorization, bounded ingress/egress, runtime pumping, delivery fan-out, status responses, and signal-driven shutdown. A manual-install systemd example is in `deploy/systemd/`. Compilation and execution remain unverified; this is not deployed.
 
 ## Scope
 
@@ -19,7 +19,7 @@ Initial host v1 is Linux-only and uses an `AF_UNIX` stream socket. It must not o
 - Default socket path: `/run/venice-bridge/mesh.sock`; allow an explicit override for development/tests.
 - Create the parent directory with restrictive ownership and permissions.
 - Socket mode: `0660`; service account owns it and a dedicated local group may connect.
-- Verify client credentials with Linux `SO_PEERCRED`; authorize by configured UID/GID policy. Filesystem permissions alone are not the only check.
+- The host verifies client credentials with Linux `SO_PEERCRED`; it authorizes by configured UID/GID policy. Filesystem permissions alone are not the only check. The default allowed UID is root only; configure `VENICE_MESH_ALLOWED_UIDS` and/or `VENICE_MESH_ALLOWED_GIDS` for the intended local client.
 - Do not treat local UID/GID authorization as a Venice identity or as authorization to enroll remote peers.
 - Each message is one length-delimited binary frame. The 20-byte header is:
   - bytes 0..4: ASCII magic `VBR1`;
@@ -51,7 +51,7 @@ No peer-add/remove IPC command exists in v1. Peer mappings are operator configur
 
 ## Bounded queues and backpressure
 
-Initial conservative defaults (configurable downward; changes require load testing before raising):
+Implemented conservative defaults (raising them requires load testing):
 - maximum concurrent IPC clients: 16;
 - host publish ingress queue: 128 frames;
 - per-subscriber delivery queue: 64 frames;
@@ -59,7 +59,7 @@ Initial conservative defaults (configurable downward; changes require load testi
 - maximum mesh frame: the configured runtime limit, and never above the IPC payload cap.
 
 Rules:
-1. If the publish ingress queue is full, return `BUSY`; do not acknowledge and do not silently drop.
+1. If the publish ingress queue is full, return `BUSY`; do not acknowledge and do not silently drop. The host enforces both item and aggregate-byte caps.
 2. A publish is acknowledged only after queue insertion succeeds.
 3. The host drains ingress into `MeshRuntime::publish_frame` on its event loop. Validation failures produce an error response associated with the original request ID.
 4. A slow subscriber whose egress queue fills is disconnected rather than silently losing an arbitrary middle event. Reconnection does not replay missed IPC events; the current mesh store is not an application event log.
@@ -110,9 +110,9 @@ Health is `ready` only after the socket is bound, runtime opened, and event loop
 
 1. **Implemented:** frame codec, blocking stream helpers, and an incremental decoder for nonblocking reads, with tests for round trips, fragmented/coalesced frames, malformed headers, unsupported kinds/versions, reserved flags, truncated input, and trailing bytes.
 2. **Implemented:** count- and byte-bounded FIFO primitive. Rejected frames are returned to the caller so `BUSY` handling can preserve them for retry. Unit tests cover item and byte limits.
-3. Implement Unix socket permissions and `SO_PEERCRED` checks behind a platform-gated module.
-4. Integrate a single-threaded host event loop with the runtime; test multiple local clients and peer loss.
-5. Add graceful shutdown and telemetry; test that an unavailable UDP peer cannot hang shutdown.
-6. Obtain a real Rust format/check/test run before considering the host milestone complete.
+3. **Implemented, unverified:** Linux Unix socket creation with stale-socket protection, mode `0660`, `SO_PEERCRED` UID/GID authorization, and a 16-client cap.
+4. **Implemented, unverified:** single-owner event loop, 128-frame/8 MiB publish ingress, 64-frame/4 MiB per-client egress, `BUSY` handling, slow-subscriber disconnect, status response, and runtime delivery fan-out.
+5. **Implemented, unverified:** SIGINT/SIGTERM shutdown, bounded two-second ingress drain, final pump/drain attempt, and local status counters.
+6. **Remaining:** obtain a real Rust format/check/test run and exercise local multi-client behavior before treating the host milestone as complete.
 
-The implemented codec/queue primitives are library components, not a runnable daemon or production deployment guide.
+`deploy/systemd/venice-mesh-host.service.example` is a manual-install example only. No service has been installed, enabled, or started.
