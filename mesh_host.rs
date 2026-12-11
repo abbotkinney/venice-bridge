@@ -660,4 +660,38 @@ mod tests {
         assert_eq!(parse_ids("0,1000,1001").unwrap(), vec![0, 1000, 1001]);
         assert_eq!(parse_ids("").unwrap(), Vec::<u32>::new());
     }
+
+    #[test]
+    fn authorizes_configured_uid_or_primary_gid_only() {
+        let config = Config {
+            socket_path: PathBuf::from("/tmp/mesh.sock"),
+            data_dir: PathBuf::from("/tmp/mesh-data"),
+            udp_bind: "127.0.0.1:39013".parse().unwrap(),
+            max_frame_len: MAX_FRAME_LEN_DEFAULT,
+            peers: Vec::new(),
+            allowed_uids: vec![1000],
+            allowed_gids: vec![2000],
+            shutdown_drain: SHUTDOWN_DRAIN,
+        };
+
+        assert!(config.authorize(PeerCredentials { pid: 10, uid: 1000, gid: 9 }));
+        assert!(config.authorize(PeerCredentials { pid: 11, uid: 7, gid: 2000 }));
+        assert!(!config.authorize(PeerCredentials { pid: 12, uid: 7, gid: 9 }));
+    }
+
+    #[test]
+    fn empty_peer_credential_allowlists_deny_everyone() {
+        let config = Config {
+            socket_path: PathBuf::from("/tmp/mesh.sock"),
+            data_dir: PathBuf::from("/tmp/mesh-data"),
+            udp_bind: "127.0.0.1:39013".parse().unwrap(),
+            max_frame_len: MAX_FRAME_LEN_DEFAULT,
+            peers: Vec::new(),
+            allowed_uids: Vec::new(),
+            allowed_gids: Vec::new(),
+            shutdown_drain: SHUTDOWN_DRAIN,
+        };
+
+        assert!(!config.authorize(PeerCredentials { pid: 1, uid: 0, gid: 0 }));
+    }
 }
