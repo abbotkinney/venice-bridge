@@ -39,7 +39,7 @@ Initial host v1 is Linux-only and uses an `AF_UNIX` stream socket. It must not o
 | `0x02` | `FRAME_PUBLISH` | client → host | one complete existing Venice mesh frame |
 | `0x03` | `SUBSCRIBE` | client → host | empty; enables delivery events on this connection |
 | `0x81` | `STATUS` | host → client | UTF-8 key/value status document |
-| `0x82` | `PUBLISH_ACK` | host → client | empty; accepted into host ingress queue only |
+| `0x82` | `PUBLISH_ACK` | host → client | empty; accepted by local mesh runtime |
 | `0x83` | `FRAME_DELIVERED` | host → subscribed client | one complete mesh frame |
 | `0xFF` | `ERROR` | host → client | UTF-8 stable error code, optionally followed by a short diagnostic |
 
@@ -60,7 +60,7 @@ Implemented conservative defaults (raising them requires load testing):
 
 Rules:
 1. If the publish ingress queue is full, return `BUSY`; do not acknowledge and do not silently drop. The host enforces both item and aggregate-byte caps.
-2. A publish is acknowledged only after queue insertion succeeds.
+2. A publish is acknowledged only after `MeshRuntime::publish_frame` accepts it; queue insertion alone is not acknowledgement.
 3. The host drains ingress into `MeshRuntime::publish_frame` on its event loop. Validation failures produce an error response associated with the original request ID.
 4. A slow subscriber whose egress queue fills is disconnected rather than silently losing an arbitrary middle event. Reconnection does not replay missed IPC events; the current mesh store is not an application event log.
 5. Queue capacities are item-count limits plus the per-frame byte cap. Implementations must also enforce aggregate byte budgets so 16 clients cannot each reserve an unbounded amount of memory.
@@ -110,9 +110,9 @@ Health is `ready` only after the socket is bound, runtime opened, and event loop
 
 1. **Implemented:** frame codec, blocking stream helpers, and an incremental decoder for nonblocking reads, with tests for round trips, fragmented/coalesced frames, malformed headers, unsupported kinds/versions, reserved flags, truncated input, and trailing bytes.
 2. **Implemented:** count- and byte-bounded FIFO primitive. Rejected frames are returned to the caller so `BUSY` handling can preserve them for retry. Unit tests cover item and byte limits.
-3. **Implemented, unverified:** Linux Unix socket creation with stale-socket protection, mode `0660`, `SO_PEERCRED` UID/GID authorization, and a 16-client cap.
+3. **Implemented, unverified:** Linux Unix socket creation with stale-socket protection, mode `0660`, `SO_PEERCRED` UID/GID authorization, and a 16-client cap. Tests exercise live/stale/non-socket path handling, UID/GID decisions, and actual local peer credentials.
 4. **Implemented, unverified:** single-owner event loop, 128-frame/8 MiB publish ingress, 64-frame/4 MiB per-client egress, `BUSY` handling, slow-subscriber disconnect, status response, and runtime delivery fan-out.
 5. **Implemented, unverified:** SIGINT/SIGTERM shutdown, bounded two-second ingress drain, final pump/drain attempt, and local status counters.
-6. **Remaining:** obtain a real Rust format/check/test run and exercise local multi-client behavior before treating the host milestone as complete.
+6. **Implemented, unverified:** local socket response encoding/decoding and bounded client egress queue tests. **Remaining:** obtain a real Rust format/check/test run and exercise full multi-client publish/subscribe/delivery behavior before treating the host milestone as complete.
 
 `deploy/systemd/venice-mesh-host.service.example` is a manual-install example only. No service has been installed, enabled, or started.
