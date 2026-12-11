@@ -45,7 +45,7 @@ Initial host v1 is Linux-only and uses an `AF_UNIX` stream socket. It must not o
 
 V1 stable error codes: `BAD_FRAME`, `UNSUPPORTED_VERSION`, `UNSUPPORTED_KIND`, `TOO_LARGE`, `BUSY`, `UNAUTHORIZED`, `NOT_SUBSCRIBED`, `INTERNAL`.
 
-`FRAME_PUBLISH` is accepted only after the existing runtime's structural validation and application-control-frame restrictions. `PUBLISH_ACK` means only that the bounded host ingress queue accepted the request. It is not a send, peer receipt, durable custody, or remote-delivery acknowledgement.
+`FRAME_PUBLISH` is accepted only after the existing runtime's structural validation and application-control-frame restrictions. `PUBLISH_ACK` is emitted only after `MeshRuntime::publish_frame` accepts the frame from the bounded host ingress queue. It is local runtime acceptance only, not a transport send, peer receipt, durable custody, or remote-delivery acknowledgement. If the client disconnects before receiving the response, the outcome is ambiguous; request IDs are correlation values, not idempotency keys.
 
 No peer-add/remove IPC command exists in v1. Peer mappings are operator configuration, not ordinary application input. No client-triggered process shutdown command exists.
 
