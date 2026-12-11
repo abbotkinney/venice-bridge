@@ -176,7 +176,7 @@ struct Client {
 }
 
 impl Client {
-    fn new(stream: UnixStream, credentials: PeerCredentials) -> Self {
+    fn new(stream: UnixStream, _credentials: PeerCredentials) -> Self {
         Self {
             stream,
             decoder: FrameDecoder::new(),
