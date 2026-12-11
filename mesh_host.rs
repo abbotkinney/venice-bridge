@@ -43,7 +43,7 @@ extern "C" fn signal_handler(_: c_int) {
     RUNNING.store(false, Ordering::SeqCst);
 }
 
-unsafe extern "C" {
+extern "C" {
     fn signal(signal: c_int, handler: extern "C" fn(c_int)) -> usize;
     fn getsockopt(
         fd: c_int,
@@ -194,12 +194,14 @@ impl Client {
     }
 
     fn flush_outbox(&mut self) -> io::Result<()> {
-        while let Some(frame) = self.outbox.pop() {
+        while self.write_queue.len() < CLIENT_EGRESS_MAX_FRAMES {
+            let Some(frame) = self.outbox.pop() else { break };
             let bytes = encode(&frame).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            if self.write_queue.len() >= CLIENT_EGRESS_MAX_FRAMES
-                || self.write_bytes.saturating_add(bytes.len()) > CLIENT_EGRESS_MAX_BYTES
-            {
-                return Err(io::Error::new(io::ErrorKind::WouldBlock, "client output queue full"));
+            if self.write_bytes.saturating_add(bytes.len()) > CLIENT_EGRESS_MAX_BYTES {
+                self.outbox.try_push(frame).map_err(|_| {
+                    io::Error::new(io::ErrorKind::Other, "could not restore frame to bounded outbox")
+                })?;
+                break;
             }
             self.write_bytes += bytes.len();
             self.write_queue.push_back((bytes, 0));
@@ -327,6 +329,7 @@ impl Host {
         let ids: Vec<u64> = self.clients.keys().copied().collect();
         let mut disconnected = Vec::new();
         let mut pending = Vec::new();
+        let status_snapshot = self.status_payload();
 
         for id in ids {
             let Some(client) = self.clients.get_mut(&id) else { continue };
@@ -340,8 +343,7 @@ impl Host {
                             for frame in frames {
                                 match frame.kind {
                                     MessageKind::StatusGet if frame.payload.is_empty() => {
-                                        let status = self.status_payload();
-                                        if client.enqueue(IpcFrame::new(MessageKind::Status, frame.request_id, status)).is_err() {
+                                        if client.enqueue(IpcFrame::new(MessageKind::Status, frame.request_id, status_snapshot.clone())).is_err() {
                                             failed = true;
                                             break;
                                         }
@@ -358,8 +360,10 @@ impl Host {
                                             let _ = client.enqueue(error_frame(frame.request_id, "BAD_FRAME"));
                                             continue;
                                         }
-                                        if self.ingress.len() >= INGRESS_MAX_FRAMES
-                                            || self.ingress_bytes.saturating_add(frame.payload.len()) > INGRESS_MAX_BYTES
+                                        if self.ingress.len().saturating_add(pending.len()) >= INGRESS_MAX_FRAMES
+                                            || self.ingress_bytes.saturating_add(
+                                                pending.iter().map(|item: &PendingPublish| item.payload.len()).sum::<usize>()
+                                            ).saturating_add(frame.payload.len()) > INGRESS_MAX_BYTES
                                         {
                                             self.busy_rejected = self.busy_rejected.saturating_add(1);
                                             let _ = client.enqueue(error_frame(frame.request_id, "BUSY"));
@@ -415,11 +419,13 @@ impl Host {
                     error_frame(item.request_id, runtime_error_code(&error))
                 }
             };
-            if let Some(client) = self.clients.get_mut(&item.client_id) {
-                if client.enqueue(response).is_err() {
-                    self.slow_disconnects = self.slow_disconnects.saturating_add(1);
-                    self.clients.remove(&item.client_id);
-                }
+            let response_failed = match self.clients.get_mut(&item.client_id) {
+                Some(client) => client.enqueue(response).is_err(),
+                None => false,
+            };
+            if response_failed {
+                self.slow_disconnects = self.slow_disconnects.saturating_add(1);
+                self.clients.remove(&item.client_id);
             }
         }
     }
@@ -515,7 +521,7 @@ fn error_frame(request_id: u64, code: &str) -> IpcFrame {
 fn runtime_error_code(error: &RuntimeError) -> &'static str {
     match error {
         RuntimeError::InvalidFrame | RuntimeError::ControlFrameNotAllowed => "BAD_FRAME",
-        RuntimeError::Transport(crate::transport::TransportError::FrameTooLarge { .. }) => "TOO_LARGE",
+        RuntimeError::Transport(venice_rust_bus::transport::TransportError::FrameTooLarge { .. }) => "TOO_LARGE",
         RuntimeError::Transport(_) | RuntimeError::Io(_) => "INTERNAL",
     }
 }
