@@ -118,25 +118,30 @@ pub fn encode(frame: &IpcFrame) -> Result<Vec<u8>, IpcError> {
     Ok(bytes)
 }
 
-/// Decode exactly one complete frame; trailing bytes are rejected.
-pub fn decode(bytes: &[u8]) -> Result<IpcFrame, IpcError> {
-    if bytes.len() < HEADER_LEN {
-        return Err(IpcError::LengthMismatch { declared: HEADER_LEN, actual: bytes.len() });
+fn parse_header(header: &[u8]) -> Result<(MessageKind, u64, usize), IpcError> {
+    if header.len() < HEADER_LEN {
+        return Err(IpcError::LengthMismatch { declared: HEADER_LEN, actual: header.len() });
     }
-    if bytes[0..4] != MAGIC {
+    if header[0..4] != MAGIC {
         return Err(IpcError::BadMagic);
     }
-    if bytes[4] != VERSION {
-        return Err(IpcError::UnsupportedVersion(bytes[4]));
+    if header[4] != VERSION {
+        return Err(IpcError::UnsupportedVersion(header[4]));
     }
-    let kind = MessageKind::try_from(bytes[5])?;
-    let flags = u16::from_be_bytes([bytes[6], bytes[7]]);
+    let kind = MessageKind::try_from(header[5])?;
+    let flags = u16::from_be_bytes([header[6], header[7]]);
     if flags != 0 {
         return Err(IpcError::ReservedFlags(flags));
     }
-    let request_id = u64::from_be_bytes(bytes[8..16].try_into().expect("fixed header slice"));
-    let payload_len = u32::from_be_bytes(bytes[16..20].try_into().expect("fixed header slice")) as usize;
+    let request_id = u64::from_be_bytes(header[8..16].try_into().expect("fixed header slice"));
+    let payload_len = u32::from_be_bytes(header[16..20].try_into().expect("fixed header slice")) as usize;
     validate_payload_len(payload_len)?;
+    Ok((kind, request_id, payload_len))
+}
+
+/// Decode exactly one complete frame; trailing bytes are rejected.
+pub fn decode(bytes: &[u8]) -> Result<IpcFrame, IpcError> {
+    let (kind, request_id, payload_len) = parse_header(bytes)?;
     let actual = bytes.len() - HEADER_LEN;
     if actual != payload_len {
         return Err(IpcError::LengthMismatch { declared: payload_len, actual });
@@ -177,6 +182,51 @@ pub fn write_frame<W: Write>(writer: &mut W, frame: &IpcFrame) -> Result<(), Ipc
     writer.write_all(&encode(frame)?)?;
     writer.flush()?;
     Ok(())
+}
+
+/// Incremental decoder for nonblocking stream sockets. Feed each bounded
+/// read chunk; it returns every complete frame and retains a partial header or
+/// payload for the next call. On a protocol error, close the client connection.
+#[derive(Default)]
+pub struct FrameDecoder {
+    buffer: Vec<u8>,
+}
+
+impl FrameDecoder {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn buffered_len(&self) -> usize { self.buffer.len() }
+
+    pub fn feed(&mut self, input: &[u8]) -> Result<Vec<IpcFrame>, IpcError> {
+        let mut frames = Vec::new();
+        let mut cursor = 0usize;
+
+        while cursor < input.len() {
+            if self.buffer.len() < HEADER_LEN {
+                let take = (HEADER_LEN - self.buffer.len()).min(input.len() - cursor);
+                self.buffer.extend_from_slice(&input[cursor..cursor + take]);
+                cursor += take;
+                if self.buffer.len() < HEADER_LEN {
+                    break;
+                }
+                // Validate before accepting or allocating any payload bytes.
+                let _ = parse_header(&self.buffer[..HEADER_LEN])?;
+            }
+
+            let (_, _, payload_len) = parse_header(&self.buffer[..HEADER_LEN])?;
+            let expected_len = HEADER_LEN + payload_len;
+            let take = (expected_len - self.buffer.len()).min(input.len() - cursor);
+            self.buffer.extend_from_slice(&input[cursor..cursor + take]);
+            cursor += take;
+
+            if self.buffer.len() == expected_len {
+                frames.push(decode(&self.buffer)?);
+                self.buffer.clear();
+            }
+        }
+
+        Ok(frames)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +338,24 @@ mod tests {
 
         let mut truncated = io::Cursor::new(&encoded[..encoded.len() - 1]);
         assert!(matches!(read_frame(&mut truncated), Err(IpcError::Io(_))));
+    }
+
+    #[test]
+    fn incremental_decoder_handles_fragmented_and_coalesced_frames() {
+        let first = IpcFrame::new(MessageKind::FramePublish, 10, b"first".to_vec());
+        let second = IpcFrame::new(MessageKind::StatusGet, 11, Vec::new());
+        let mut wire = encode(&first).unwrap();
+        wire.extend_from_slice(&encode(&second).unwrap());
+
+        let mut decoder = FrameDecoder::new();
+        assert!(decoder.feed(&wire[..7]).unwrap().is_empty());
+        assert_eq!(decoder.buffered_len(), 7);
+        let decoded = decoder.feed(&wire[7..wire.len() - 2]).unwrap();
+        assert_eq!(decoded, vec![first.clone()]);
+        assert_eq!(decoder.buffered_len(), HEADER_LEN - 2);
+        let decoded = decoder.feed(&wire[wire.len() - 2..]).unwrap();
+        assert_eq!(decoded, vec![second]);
+        assert_eq!(decoder.buffered_len(), 0);
     }
 
     #[test]
