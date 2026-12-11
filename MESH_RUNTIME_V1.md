@@ -40,7 +40,8 @@ The runtime does not impose a polling interval. The host must choose a bounded c
 - `pump()` counts frames moved by the local mesh/transport path; it is not a remote delivery receipt.
 - `pop_delivered()` means the mesh accepted a newly received frame through its parse/deduplication path. It does not mean the application processed or durably stored it.
 - Stored-frame access reflects the existing best-effort file store. The current store API does not return write errors from `put()`; do not label this as verified durable custody.
-- If a transport send fails, the mesh pump now puts that event back into its outgoing queue before returning the error. The host should retry pumping after the underlying link is restored.
+- If a transport send fails, the mesh pump puts that event back into its outgoing queue, continues attempting other queued peers, drains ready inbound frames, and then returns the first error. Failed events are retried on the next host-driven pump. The host should avoid a tight retry loop and retry after the underlying link is restored.
+- Runtime stats count frame transfers only for pump calls that complete successfully; `pump_errors` records failed pump calls. A failed call may still have made partial progress, which is deliberately not reported as an exact count.
 
 ## Frame and security boundary
 
