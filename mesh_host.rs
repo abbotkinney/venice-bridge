@@ -173,7 +173,6 @@ struct Client {
     outbox: BoundedFrameQueue,
     write_queue: VecDeque<(Vec<u8>, usize)>,
     write_bytes: usize,
-    credentials: PeerCredentials,
 }
 
 impl Client {
@@ -185,7 +184,6 @@ impl Client {
             outbox: BoundedFrameQueue::new(CLIENT_EGRESS_MAX_FRAMES, CLIENT_EGRESS_MAX_BYTES),
             write_queue: VecDeque::new(),
             write_bytes: 0,
-            credentials,
         }
     }
 
@@ -207,13 +205,19 @@ impl Client {
             self.write_queue.push_back((bytes, 0));
         }
 
-        while let Some((bytes, offset)) = self.write_queue.front_mut() {
-            match self.stream.write(&bytes[*offset..]) {
-                Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "IPC socket closed")),
-                Ok(written) => {
+        loop {
+            let write_result = {
+                let Some((bytes, offset)) = self.write_queue.front_mut() else { break };
+                self.stream.write(&bytes[*offset..]).map(|written| {
                     *offset += written;
+                    (written, *offset == bytes.len())
+                })
+            };
+            match write_result {
+                Ok((0, _)) => return Err(io::Error::new(io::ErrorKind::WriteZero, "IPC socket closed")),
+                Ok((written, complete)) => {
                     self.write_bytes = self.write_bytes.saturating_sub(written);
-                    if *offset == bytes.len() {
+                    if complete {
                         self.write_queue.pop_front();
                     } else {
                         break;
@@ -361,9 +365,7 @@ impl Host {
                                             continue;
                                         }
                                         if self.ingress.len().saturating_add(pending.len()) >= INGRESS_MAX_FRAMES
-                                            || self.ingress_bytes.saturating_add(
-                                                pending.iter().map(|item: &PendingPublish| item.payload.len()).sum::<usize>()
-                                            ).saturating_add(frame.payload.len()) > INGRESS_MAX_BYTES
+                                            || self.ingress_bytes.saturating_add(frame.payload.len()) > INGRESS_MAX_BYTES
                                         {
                                             self.busy_rejected = self.busy_rejected.saturating_add(1);
                                             let _ = client.enqueue(error_frame(frame.request_id, "BUSY"));
@@ -528,10 +530,25 @@ fn runtime_error_code(error: &RuntimeError) -> &'static str {
 
 fn prepare_socket_path(path: &Path) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "socket path needs a parent directory"))?;
+    let parent_existed = parent.exists();
     fs::create_dir_all(parent)?;
-    fs::set_permissions(parent, fs::Permissions::from_mode(0o750))?;
+    if !parent_existed {
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o750))?;
+    }
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(path),
+        Ok(metadata) if metadata.file_type().is_socket() => {
+            // Never unlink a live listener: doing so would allow a second host
+            // to bind a new inode while existing clients remain on the old one.
+            match UnixStream::connect(path) {
+                Ok(stream) => {
+                    drop(stream);
+                    Err(io::Error::new(io::ErrorKind::AddrInUse, "mesh host socket already has a listener"))
+                }
+                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused
+                    || error.kind() == io::ErrorKind::NotFound => fs::remove_file(path),
+                Err(error) => Err(error),
+            }
+        }
         Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "refusing to replace a non-socket path")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
